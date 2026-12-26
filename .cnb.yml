@@ -15,6 +15,10 @@ $:
       # 避免 go vet / go test 触发 Wails 的 cgo + GTK/WebKit pkg-config 依赖
       env:
         GOFLAGS: -tags=purego
+        # NSIS(makensis) 在非 UTF-8 locale(POSIX/C) 下无法把含中文的 -D 参数转成宽字符，
+        # 会直接报 FATAL: main argv conversion failed! (exit 84)
+        LC_ALL: C.UTF-8
+        LANG: C.UTF-8
       stages:
         - name: 环境与版本准备
           if: &tag-if '[ "${CNB_BRANCH#v}" != "$CNB_BRANCH" ]'
