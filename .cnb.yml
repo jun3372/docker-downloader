@@ -9,8 +9,8 @@ $:
       docker:
         build: .ci/Dockerfile
         volumes:
-          - go-mod:/go/pkg/mod
-          - npm-cache:/root/.npm
+          - /go/pkg/mod:copy-on-write
+          - /root/.npm:copy-on-write
       stages:
         - name: 环境与版本准备
           if: &tag-if '[ "${CNB_BRANCH#v}" != "$CNB_BRANCH" ]'
