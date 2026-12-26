@@ -1,0 +1,287 @@
+# GitHub Actions 三平台打包并发布 GitHub Release
+#
+# 流水线骨架参考 VoxDesk 发布配置（原生平台构建 + workflow_dispatch 试构建 + action-gh-release）：
+#   - Linux  ：ubuntu-latest 交叉编译 amd64 + arm64（purego，免 CGO 跨架构依赖且不绑定高版本 glibc 符号）
+#              产物：.deb / .rpm / .AppImage 安装包 + 免安装二进制 tar.gz
+#   - macOS  ：macos-latest（Apple Silicon）构建 arm64 + amd64 .app，原生 hdiutil 生成 DMG
+#              产物：.dmg 安装镜像 + .app.zip 免安装应用包 + 二进制 tar.gz
+#   - Windows：windows-2022 原生构建 amd64 + arm64（纯 Go CGO_ENABLED=0）并用 NSIS 打包
+#              产物：NSIS -installer.exe 安装程序 + 免安装绿色 .zip
+#
+# 用法：
+#   发布：git tag v1.0.0 && git push origin v1.0.0（tag 含 -alpha / -beta / -rc 时自动标记为 Pre-release）
+#   试构建：Actions 页面手动 workflow_dispatch —— 只产出各平台构建工件（保留 5 天），不创建 Release。
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write # 使用 GITHUB_TOKEN 发布 Release 与上传附件
+
+env:
+  LC_ALL: C.UTF-8
+  LANG: C.UTF-8
+
+jobs:
+  # ---------------- Linux（amd64 + arm64） ----------------
+  build-linux:
+    name: Linux amd64 + arm64
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GOFLAGS: -tags=purego # 避免 go vet / go test 触发 Wails GTK/WebKit cgo 依赖
+      LINUX_ARCHES: 'amd64 arm64'
+      LINUX_PUREGO: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: 安装打包工具与 wails3 CLI
+        run: |
+          set -e
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends squashfs-tools zip perl curl python3 xz-utils
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0
+          echo "APP_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          go version && node -v
+
+      - name: 预下载 AppImage runtime（失败时打包脚本会自动回退下载）
+        run: |
+          mkdir -p build/linux/appimage/runtime
+          curl -fsSL --retry 5 --retry-all-errors -o build/linux/appimage/runtime/runtime-x86_64 \
+            https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64 \
+          && curl -fsSL --retry 5 --retry-all-errors -o build/linux/appimage/runtime/runtime-aarch64 \
+            https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-aarch64 \
+          || true
+          chmod +x build/linux/appimage/runtime/* 2>/dev/null || true
+
+      - name: 准备前端产物与绑定
+        run: make release-prepare APP_VERSION="$APP_VERSION"
+
+      - name: 代码检查与测试
+        run: make test
+
+      - name: 构建并打包 Linux
+        run: |
+          set -e
+          export APP_VERSION
+          ./scripts/build-binaries.sh linux
+          ./scripts/package-linux.sh
+          mkdir -p dist
+          cp bin/release/linux/*.deb bin/release/linux/*.rpm bin/release/linux/*.AppImage dist/
+          for a in $LINUX_ARCHES; do
+            tar -czf "dist/docker-downloader-${APP_VERSION}-${a}-linux-bin.tar.gz" \
+              -C bin/release/linux "docker-downloader-${a}"
+          done
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-dist
+          path: dist/*
+          retention-days: 5
+          if-no-files-found: error
+
+  # ---------------- macOS（Apple Silicon runner，交叉出 arm64 + amd64） ----------------
+  build-macos:
+    name: macOS arm64 + amd64
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      MACOS_PUREGO: '1' # 纯 Go 交叉编译 arm64 + amd64，免 CGO 交叉依赖
+      MACOS_ARCHES: 'arm64 amd64'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: 安装 wails3 CLI 并记录版本号
+        run: |
+          set -e
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0
+          echo "APP_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: 准备前端产物与绑定
+        run: make release-prepare APP_VERSION="$APP_VERSION"
+
+      - name: 构建并打包 .app 与 .dmg
+        run: |
+          set -e
+          ./scripts/build-binaries.sh macos
+          ./scripts/package-macos.sh
+
+          mkdir -p dist
+          for a in $MACOS_ARCHES; do
+            # 保留完整 .app 目录结构的 zip（原生 ditto 保留资源叉与元数据）
+            ditto -c -k --keepParent \
+              "bin/release/macos/Docker 镜像下载器-${a}.app" \
+              "dist/docker-downloader-${APP_VERSION}-${a}.app.zip"
+            # DMG 安装镜像（拖入「应用程序」即完成安装）
+            cp "bin/release/macos/docker-downloader-${APP_VERSION}-${a}.dmg" dist/
+            # 命令行可执行程序压缩包
+            tar -czf "dist/docker-downloader-${APP_VERSION}-${a}-darwin-bin.tar.gz" \
+              -C bin/release/macos "docker-downloader-${a}"
+          done
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-dist
+          path: dist/*
+          retention-days: 5
+          if-no-files-found: error
+
+  # ---------------- Windows（原生 windows-2022 runner，NSIS 安装包） ----------------
+  build-windows:
+    name: Windows amd64 + arm64
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      WINDOWS_ARCHES: 'amd64 arm64'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: 准备 NSIS 与 wails3 CLI
+        shell: bash
+        run: |
+          set -e
+          # windows-2022 预装 NSIS，若未加入 PATH 则补充默认安装路径，仍缺失时用 choco 安装
+          if ! command -v makensis >/dev/null 2>&1 && [ -d "/c/Program Files (x86)/NSIS" ]; then
+            echo "/c/Program Files (x86)/NSIS" >> "$GITHUB_PATH"
+            export PATH="$PATH:/c/Program Files (x86)/NSIS"
+          fi
+          if ! command -v makensis >/dev/null 2>&1; then
+            choco install nsis --no-progress -y
+            echo "/c/Program Files (x86)/NSIS" >> "$GITHUB_PATH"
+            export PATH="$PATH:/c/Program Files (x86)/NSIS"
+          fi
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          echo "APP_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          go version && node -v && makensis -VERSION
+
+      - name: 准备前端产物与绑定
+        shell: bash
+        run: make release-prepare APP_VERSION="$APP_VERSION"
+
+      - name: 构建并打包 Windows（安装包 + 免安装 zip）
+        shell: bash
+        run: |
+          set -e
+          export APP_VERSION
+          ./scripts/build-binaries.sh windows
+          ./scripts/package-windows.sh
+
+          mkdir -p dist
+          cp bin/release/windows/docker-downloader-"${APP_VERSION}"-*-installer.exe dist/
+          for a in $WINDOWS_ARCHES; do
+            # 免安装绿色 zip：解压后直接得到 docker-downloader.exe
+            STAGE="$(mktemp -d)"
+            cp "bin/release/windows/docker-downloader-${a}.exe" "$STAGE/docker-downloader.exe"
+            ZIP_PATH="$(cygpath -w "$PWD/dist/docker-downloader-${APP_VERSION}-${a}-windows.zip")"
+            STAGE_PATH="$(cygpath -w "$STAGE/docker-downloader.exe")"
+            powershell.exe -NoProfile -Command \
+              "Compress-Archive -Path '$STAGE_PATH' -DestinationPath '$ZIP_PATH' -Force"
+            rm -rf "$STAGE"
+          done
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-dist
+          path: dist/*
+          retention-days: 5
+          if-no-files-found: error
+
+  # ---------------- 发布（仅推送 v* 标签触发；手动试构建跳过） ----------------
+  release:
+    name: 发布 GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [build-linux, build-macos, build-windows]
+    steps:
+      - name: Checkout（完整 tag 历史用于生成更新日志区间）
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 汇总三平台构建产物
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: 生成 SHA256 校验和
+        run: |
+          cd dist
+          # 先写到上级目录再移入，避免重定向创建的空文件被 * 匹配后自算哈希
+          sha256sum * > ../SHA256SUMS.txt
+          mv ../SHA256SUMS.txt .
+          cat SHA256SUMS.txt
+
+      - name: 生成初始发布说明
+        run: |
+          APP_VERSION="${GITHUB_REF_NAME#v}"
+          RELEASE_TAG="$GITHUB_REF_NAME" APP_VERSION="$APP_VERSION" \
+            NOTES_FILE=release-notes.md ./scripts/generate-release-notes.sh
+
+      - name: 创建 Release 并上传全部产物
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: release-notes.md
+          files: dist/*
+          fail_on_unmatched_files: true
+          prerelease: ${{ contains(github.ref_name, '-alpha') || contains(github.ref_name, '-beta') || contains(github.ref_name, '-rc') }}
+
+      - name: 回填带直接下载链接的 Release 描述
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -e
+          APP_VERSION="${TAG#v}"
+          RELEASE_FILES="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" \
+            --jq '[.assets[].browser_download_url] | join(",")')"
+
+          RELEASE_TAG="$TAG" APP_VERSION="$APP_VERSION" RELEASE_FILES="$RELEASE_FILES" \
+            NOTES_FILE=release-notes.md ./scripts/generate-release-notes.sh
+
+          gh release edit "$TAG" --notes-file release-notes.md

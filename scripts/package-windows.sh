@@ -39,6 +39,10 @@ mkdir -p "$OUT_DIR"
 for arch in $WINDOWS_ARCHES; do
   exe_path="$ROOT_DIR/$OUT_DIR/docker-downloader-$arch.exe"
   [ -f "$exe_path" ] || { echo "找不到二进制: ${exe_path}，请先执行 make build-windows" >&2; exit 1; }
+  # Windows Git Bash / MSYS 环境下 makensis 为原生程序，需转为 C:/... 路径而非 /c/...
+  if command -v cygpath >/dev/null 2>&1; then
+    exe_path="$(cygpath -m "$exe_path")"
+  fi
 
   case "$arch" in
     amd64) arg_flag="ARG_WAILS_AMD64_BINARY"; nsis_arch="amd64" ;;

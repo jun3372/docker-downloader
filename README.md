@@ -135,6 +135,24 @@ git push origin v0.2.0-beta.1
 
 为了让更新日志自动归类准确，建议提交信息遵循 Conventional Commits 规范，如 `feat: 支持批量下载`、`fix(ui): 修复进度条刷新问题`、`perf: 优化分片合并速度`；首个 tag 会自动汇总仓库全部提交。
 
+### Tag 自动构建与发布 Release（GitHub Actions）
+
+仓库同时提供 GitHub Actions 流水线 [`.github/workflows/release.yml`](.github/workflows/release.yml)：采用**各平台原生运行器**构建，每个平台均提供「安装包 + 免安装压缩包」双形态产物。
+
+支持两种触发方式：
+
+- **正式发布**：向 GitHub 远端推送 `v*` 标签（如 `git push <github-remote> v0.1.0`）自动触发；tag 含 `-alpha` / `-beta` / `-rc` 时自动标记为 GitHub Pre-release。
+- **手动试构建**：在 GitHub **Actions → release → Run workflow** 手动触发（`workflow_dispatch`），只运行三平台构建并上传 Actions 构件（保留 5 天），**不创建 Release**。
+
+流水线包含四个 Job：
+
+1. **`build-linux`（`ubuntu-latest`）**：purego 交叉编译 `amd64` + `arm64`（`CGO_ENABLED=0` 不绑定构建机 glibc 符号版本），并执行 `make test` 质量门禁。产物：`.deb`、`.rpm`、`.AppImage` 安装包及绿色二进制 `-linux-bin.tar.gz`。
+2. **`build-macos`（`macos-latest` 原生运行器）**：交叉编译 `arm64` + `amd64` 二进制并 adhoc 签名，原生通过 `hdiutil` 生成 **`.dmg` 安装镜像**，并将完整 `.app` 用 `ditto` 压缩为 **`.app.zip` 免安装包**（另附二进制 `.tar.gz`）。
+3. **`build-windows`（`windows-2022` 原生运行器）**：原生编译 `amd64` + `arm64`（`CGO_ENABLED=0`）并用原生 NSIS 打包。产物：NSIS `-installer.exe` 安装程序与解压即用的 `docker-downloader.exe` 免安装 **`-windows.zip`**。
+4. **`release`（`ubuntu-latest`，仅在 tag 推送时执行）**：汇总三平台产物生成统一的 `SHA256SUMS.txt`，使用 `softprops/action-gh-release` 创建 Release 并上传全部附件（`fail_on_unmatched_files: true`），随后获取真实附件地址回填带**直接下载链接表格**与 Conventional Commits 更新日志的 Release 描述。
+
+无需手动配置 Token，流水线使用内置 `GITHUB_TOKEN`（workflow 已声明 `permissions: contents: write`）。若组织或仓库禁用了默认写权限，请在 GitHub 仓库 **Settings → Actions → General → Workflow permissions** 中勾选 **Read and write permissions**。macOS 与 Windows 产物未做商业证书签名/公证，首次打开如被 Gatekeeper 或 SmartScreen 拦截，可右键「打开」/「仍要运行」或执行 `xattr -cr`。
+
 ### 安装包图标与背景图
 
 安装包的图标与背景图均基于当前应用图标 `build/appicon.png`（蓝色鲸鱼图标）：

@@ -89,7 +89,9 @@ classify_asset() {
   local name="$1"
   case "$name" in
     *-installer.exe) echo "Windows 安装程序（NSIS）" ;;
+    *-windows.zip)   echo "Windows 免安装压缩包" ;;
     *.exe)           echo "Windows 可执行程序" ;;
+    *.dmg)           echo "macOS 安装镜像（.dmg）" ;;
     *.app.zip)       echo "macOS 应用包（.app.zip，解压即用）" ;;
     *darwin*bin.tar.gz) echo "macOS 可执行程序压缩包" ;;
     *.deb)           echo "Linux Debian / Ubuntu 安装包" ;;
@@ -159,7 +161,7 @@ arch_of_asset() {
     echo
   fi
   cat <<'EOF'
-> **macOS 用户注意**：本流水线在 Linux 容器交叉编译，生成的 `.app.zip` 未经过 Apple 开发者签名与公证。解压后如提示“无法打开”或“已损坏”，请在终端执行：
+> **macOS 用户注意**：安装包（`.dmg` / `.app.zip`）未经过 Apple 开发者证书签名与公证。`.dmg` 请挂载后将应用拖入「应用程序」，`.app.zip` 解压后得到 `.app`；如提示“无法打开”或“已损坏”，可右键「打开」或在终端执行：
 >
 > ```bash
 > xattr -cr "Docker 镜像下载器-arm64.app"   # 或对应的 amd64 路径，亦可右键 -> 打开
