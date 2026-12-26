@@ -1,0 +1,144 @@
+# CNB 云原生构建流水线
+# 推送 v* 标签（如 v0.1.0、v0.2.0-beta.1）时自动构建 macOS / Windows / Linux 安装包并发布 Release
+$:
+  tag_push:
+    - name: release
+      runner:
+        tags: cnb:arch:amd64
+        cpus: 8
+      docker:
+        build: .ci/Dockerfile
+        volumes:
+          - go-mod:/go/pkg/mod
+          - npm-cache:/root/.npm
+      stages:
+        - name: 环境与版本准备
+          if: &tag-if '[ "${CNB_BRANCH#v}" != "$CNB_BRANCH" ]'
+          script: |
+            set -e
+            APP_VERSION="${CNB_BRANCH#v}"
+            echo "##[set-output APP_VERSION=$APP_VERSION]"
+            echo "Release Tag: $CNB_BRANCH, App Version: $APP_VERSION"
+            git fetch --tags --force --quiet || true
+            if [ -f .git/shallow ]; then git fetch --unshallow --tags --force --quiet || true; fi
+            go version && node -v && makensis -VERSION
+          exports:
+            APP_VERSION: APP_VERSION
+
+        - name: 准备前端产物与绑定
+          if: *tag-if
+          script: make release-prepare APP_VERSION="$APP_VERSION"
+
+        - name: 代码检查与测试
+          if: *tag-if
+          script: make test
+
+        - name: 构建并打包 macOS
+          if: *tag-if
+          env:
+            MACOS_ARCHES: "arm64 amd64"
+          script: |
+            set -e
+            export APP_VERSION
+            ./scripts/build-binaries.sh macos
+            ./scripts/package-macos.sh
+            mkdir -p bin/release/upload
+            for a in $MACOS_ARCHES; do
+              zip -q -r -y "bin/release/upload/docker-downloader-${APP_VERSION}-${a}.app.zip" \
+                "bin/release/macos/Docker 镜像下载器-${a}.app"
+              tar -czf "bin/release/upload/docker-downloader-${APP_VERSION}-${a}-darwin-bin.tar.gz" \
+                -C bin/release/macos "docker-downloader-${a}"
+            done
+
+        - name: 构建并打包 Windows
+          if: *tag-if
+          env:
+            WINDOWS_ARCHES: "amd64 arm64"
+          script: |
+            set -e
+            export APP_VERSION
+            ./scripts/build-binaries.sh windows
+            ./scripts/package-windows.sh
+            mkdir -p bin/release/upload
+            cp bin/release/windows/docker-downloader-"${APP_VERSION}"-*-installer.exe bin/release/upload/
+            for a in $WINDOWS_ARCHES; do
+              cp "bin/release/windows/docker-downloader-${a}.exe" \
+                "bin/release/upload/docker-downloader-${APP_VERSION}-${a}-windows.exe"
+            done
+
+        - name: 构建并打包 Linux
+          if: *tag-if
+          env:
+            LINUX_ARCHES: "amd64 arm64"
+            LINUX_PUREGO: "1"
+          script: |
+            set -e
+            export APP_VERSION
+            mkdir -p build/linux/appimage/runtime
+            if [ -d /opt/appimage-runtime ]; then
+              cp -n /opt/appimage-runtime/runtime-* build/linux/appimage/runtime/ 2>/dev/null || true
+              chmod +x build/linux/appimage/runtime/* || true
+            fi
+            ./scripts/build-binaries.sh linux
+            ./scripts/package-linux.sh
+            mkdir -p bin/release/upload
+            cp bin/release/linux/*.deb bin/release/linux/*.rpm bin/release/linux/*.AppImage bin/release/upload/
+            for a in $LINUX_ARCHES; do
+              tar -czf "bin/release/upload/docker-downloader-${APP_VERSION}-${a}-linux-bin.tar.gz" \
+                -C bin/release/linux "docker-downloader-${a}"
+            done
+            ( cd bin/release/upload && for f in *; do
+                [ "$f" = "SHA256SUMS.txt" ] && continue
+                sha256sum "$f"
+              done > SHA256SUMS.txt )
+
+        - name: 生成更新日志
+          if: *tag-if
+          script: APP_VERSION="$APP_VERSION" ./scripts/generate-release-notes.sh
+
+        - name: 创建 Release（正式版）
+          if: &if-release '[ "${CNB_BRANCH#v}" != "$CNB_BRANCH" ] && case "$CNB_BRANCH" in *-alpha*|*-beta*|*-rc*) false ;; *) true ;; esac'
+          type: git:release
+          options:
+            title: $CNB_BRANCH
+            descriptionFromFile: bin/release/RELEASE_NOTES.md
+            preRelease: false
+
+        - name: 创建 Release（预发布版）
+          if: &if-prerelease '[ "${CNB_BRANCH#v}" != "$CNB_BRANCH" ] && case "$CNB_BRANCH" in *-alpha*|*-beta*|*-rc*) true ;; *) false ;; esac'
+          type: git:release
+          options:
+            title: $CNB_BRANCH
+            descriptionFromFile: bin/release/RELEASE_NOTES.md
+            preRelease: true
+
+        - name: 上传 Release 附件
+          if: *tag-if
+          image: cnbcool/attachments:latest
+          settings:
+            attachments:
+              - ./bin/release/upload/*
+          exports:
+            FILES: RELEASE_FILES
+
+        - name: 生成带下载链接的 Release 描述
+          if: *tag-if
+          script: APP_VERSION="$APP_VERSION" RELEASE_FILES="$RELEASE_FILES" ./scripts/generate-release-notes.sh
+
+        - name: 更新 Release 描述（正式版）
+          if: *if-release
+          type: git:release
+          options:
+            overlying: true
+            title: $CNB_BRANCH
+            descriptionFromFile: bin/release/RELEASE_NOTES.md
+            preRelease: false
+
+        - name: 更新 Release 描述（预发布版）
+          if: *if-prerelease
+          type: git:release
+          options:
+            overlying: true
+            title: $CNB_BRANCH
+            descriptionFromFile: bin/release/RELEASE_NOTES.md
+            preRelease: true

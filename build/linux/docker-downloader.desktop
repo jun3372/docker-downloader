@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Docker 镜像下载器
+GenericName=Docker Image Downloader
+Comment=基于 Docker Registry API 的镜像 tar 下载器
+Exec=docker-downloader
+Icon=docker-downloader
+Terminal=false
+Categories=Utility;Development;
+Keywords=docker;image;registry;download;
+StartupNotify=true
