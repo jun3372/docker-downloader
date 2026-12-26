@@ -11,6 +11,10 @@ $:
         volumes:
           - /go/pkg/mod:copy-on-write
           - /root/.npm:copy-on-write
+      # CI 在 Linux 容器中执行，按项目纯 Go 构建约定启用 purego，
+      # 避免 go vet / go test 触发 Wails 的 cgo + GTK/WebKit pkg-config 依赖
+      env:
+        GOFLAGS: -tags=purego
       stages:
         - name: 环境与版本准备
           if: &tag-if '[ "${CNB_BRANCH#v}" != "$CNB_BRANCH" ]'
