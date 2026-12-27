@@ -19,7 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"cnb.cool/jun3.work/docker/downloader/internal/registry"
+	"github.com/jun3372/docker-downloader/internal/registry"
 )
 
 type trackedBlob struct {

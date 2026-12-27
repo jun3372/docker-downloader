@@ -7,7 +7,7 @@ import type { Events } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import type * as downloader$0 from "../../../../../cnb.cool/jun3.work/docker/downloader/internal/downloader/models.js";
+import type * as downloader$0 from "../../../../../github.com/jun3372/docker-downloader/internal/downloader/models.js";
 
 declare module "@wailsio/runtime" {
     namespace Events {

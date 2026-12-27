@@ -1,5 +1,5 @@
 import { Events } from '@wailsio/runtime';
-import { DownloadService } from '../bindings/cnb.cool/jun3.work/docker/downloader/internal/services';
+import { DownloadService } from '../bindings/github.com/jun3372/docker-downloader/internal/services';
 import type {
   TaskInfo,
   Settings,
@@ -10,7 +10,7 @@ import type {
   ImageSpec,
   BundleImageInfo,
   PlatformInfo,
-} from '../bindings/cnb.cool/jun3.work/docker/downloader/internal/downloader/models';
+} from '../bindings/github.com/jun3372/docker-downloader/internal/downloader/models';
 
 export type { TaskInfo, Settings, Snapshot, MirrorTestResult, ImageInspectResult, LayerInfo, ImageSpec, BundleImageInfo, PlatformInfo };
 

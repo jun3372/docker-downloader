@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"cnb.cool/jun3.work/docker/downloader/internal/registry"
+	"github.com/jun3372/docker-downloader/internal/registry"
 )
 
 func (m *Manager) markTasksDirty() {
