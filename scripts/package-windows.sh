@@ -76,11 +76,12 @@ for arch in $WINDOWS_ARCHES; do
     # 在 MSYS 下把中文产品名写入带 UTF-8 BOM 的 wrapper 脚本，由 Unicode NSIS 直接读取文件编译。
     if command -v cygpath >/dev/null 2>&1 && printf '%s' "$APP_NAME" | LC_ALL=C grep -q '[^ -~]'; then
       wrapper_file=".nsis-wrapper-${arch}.nsi"
-      project_abs="$(cygpath -m "$PWD/project.nsi")"
+      # Windows NSIS 的 !include 只按反斜杠拆分目录，正斜杠绝对路径（D:/...）会被当成文件名匹配失败；
+      # wrapper 与 project.nsi 同处 $NSIS_DIR 且 makensis 在该目录运行，直接按文件名引用即可。
       {
         printf '\xef\xbb\xbf'
         printf '!define INFO_PRODUCTNAME "%s"\n' "$APP_NAME"
-        printf '!include "%s"\n' "$project_abs"
+        printf '!include "project.nsi"\n'
       } > "$wrapper_file"
       script_file="$wrapper_file"
     else
