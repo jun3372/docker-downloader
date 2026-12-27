@@ -39,9 +39,10 @@ mkdir -p "$OUT_DIR"
 for arch in $WINDOWS_ARCHES; do
   exe_path="$ROOT_DIR/$OUT_DIR/docker-downloader-$arch.exe"
   [ -f "$exe_path" ] || { echo "找不到二进制: ${exe_path}，请先执行 make build-windows" >&2; exit 1; }
-  # Windows Git Bash / MSYS 环境下 makensis 为原生程序，需转为 C:/... 路径而非 /c/...
+  # Windows Git Bash / MSYS 环境下 makensis 为原生程序：
+  # NSIS 的 File 指令会把路径中的正斜杠 / 当开关解析，必须用 cygpath -w 反斜杠 Windows 路径
   if command -v cygpath >/dev/null 2>&1; then
-    exe_path="$(cygpath -m "$exe_path")"
+    exe_path="$(cygpath -w "$exe_path")"
   fi
 
   case "$arch" in
@@ -51,20 +52,43 @@ for arch in $WINDOWS_ARCHES; do
   esac
 
   echo "==> 生成 Windows/$arch NSIS 安装程序"
-  extra_defines=(
-    "-DINFO_PROJECTNAME=docker-downloader"
-    "-DINFO_COMPANYNAME=jun3.work"
-    "-DINFO_PRODUCTNAME=$APP_NAME"
-    "-DINFO_PRODUCTVERSION=$NSIS_VERSION"
-    "-DINFO_COPYRIGHT=(c) 2026 jun3.work"
-    "-DPRODUCT_EXECUTABLE=docker-downloader.exe"
-    "-D${arg_flag}=$exe_path"
+  (
+    cd "$NSIS_DIR"
+    scope_args=(-DWAILS_INSTALL_SCOPE=machine -DREQUEST_EXECUTION_LEVEL=admin)
+    if [ "$INSTALL_SCOPE" = "user" ]; then
+      scope_args=(-DWAILS_INSTALL_SCOPE=user -DREQUEST_EXECUTION_LEVEL=user)
+    fi
+
+    extra_defines=(
+      "-DINFO_PROJECTNAME=docker-downloader"
+      "-DINFO_COMPANYNAME=jun3.work"
+      "-DINFO_PRODUCTVERSION=$NSIS_VERSION"
+      "-DINFO_COPYRIGHT=(c) 2026 jun3.work"
+      "-DPRODUCT_EXECUTABLE=docker-downloader.exe"
+      "-D${arg_flag}=$exe_path"
+    )
+
+    script_file="project.nsi"
+    wrapper_file=""
+    trap 'if [ -n "$wrapper_file" ]; then rm -f "$wrapper_file"; fi' EXIT
+
+    # Windows 命令行 -D 传中文会经 ANSI 代码页转换变成 ?????；
+    # 在 MSYS 下把中文产品名写入带 UTF-8 BOM 的 wrapper 脚本，由 Unicode NSIS 直接读取文件编译。
+    if command -v cygpath >/dev/null 2>&1 && printf '%s' "$APP_NAME" | LC_ALL=C grep -q '[^ -~]'; then
+      wrapper_file=".nsis-wrapper-${arch}.nsi"
+      project_abs="$(cygpath -m "$PWD/project.nsi")"
+      {
+        printf '\xef\xbb\xbf'
+        printf '!define INFO_PRODUCTNAME "%s"\n' "$APP_NAME"
+        printf '!include "%s"\n' "$project_abs"
+      } > "$wrapper_file"
+      script_file="$wrapper_file"
+    else
+      extra_defines+=("-DINFO_PRODUCTNAME=$APP_NAME")
+    fi
+
+    makensis "${scope_args[@]}" "${extra_defines[@]}" "$script_file"
   )
-  if [ "$INSTALL_SCOPE" = "user" ]; then
-    ( cd "$NSIS_DIR" && makensis -DWAILS_INSTALL_SCOPE=user -DREQUEST_EXECUTION_LEVEL=user "${extra_defines[@]}" project.nsi )
-  else
-    ( cd "$NSIS_DIR" && makensis "${extra_defines[@]}" project.nsi )
-  fi
 
   produced="bin/docker-downloader-${nsis_arch}-installer.exe"
   if [ ! -f "$produced" ]; then
