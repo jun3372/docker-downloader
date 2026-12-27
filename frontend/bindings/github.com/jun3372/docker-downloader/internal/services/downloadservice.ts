@@ -19,14 +19,14 @@ import * as downloader$0 from "../downloader/models.js";
 import * as $models from "./models.js";
 
 export function CancelTask(id: string): $CancellablePromise<void> {
-    return $Call.ByID(737816355, id);
+    return $Call.ByID(2701516248, id);
 }
 
 /**
  * ChooseDirectory 弹出系统目录选择框（以 sheet 形式挂在主窗口上，避免浮动窗口被遮挡）。
  */
 export function ChooseDirectory(): $CancellablePromise<string> {
-    return $Call.ByID(3949287440);
+    return $Call.ByID(998071033);
 }
 
 /**
@@ -34,105 +34,105 @@ export function ChooseDirectory(): $CancellablePromise<string> {
  * 选中文件后返回其父目录作为下载目录、文件名为保存文件名；用户取消时返回空字符串字段且不报错。
  */
 export function ChooseTargetFile(): $CancellablePromise<$models.SaveTarget> {
-    return $Call.ByID(3429170886);
+    return $Call.ByID(2127218613);
 }
 
 export function ClearCompleted(): $CancellablePromise<void> {
-    return $Call.ByID(2133415134);
+    return $Call.ByID(4179512249);
 }
 
 export function ClearInvalidTasks(): $CancellablePromise<number> {
-    return $Call.ByID(3282254246);
+    return $Call.ByID(3597862139);
 }
 
 export function ClearTrash(): $CancellablePromise<void> {
-    return $Call.ByID(210589265);
+    return $Call.ByID(1172264442);
 }
 
 /**
  * CreateBundleTask 将多个镜像（各镜像可指定不同架构）合并为一个下载任务，产出一个 docker load -i 可导入的 tar。
  */
 export function CreateBundleTask(specs: downloader$0.ImageSpec[] | null, outputDir: string, fileName: string): $CancellablePromise<downloader$0.TaskInfo> {
-    return $Call.ByID(2505109429, specs, outputDir, fileName);
+    return $Call.ByID(4199478182, specs, outputDir, fileName);
 }
 
 export function CreateTasks(input: string, platforms: string[] | null, outputDir: string, fileName: string): $CancellablePromise<downloader$0.TaskInfo[] | null> {
-    return $Call.ByID(3530816410, input, platforms, outputDir, fileName);
+    return $Call.ByID(1176064263, input, platforms, outputDir, fileName);
 }
 
 export function GetSettings(): $CancellablePromise<downloader$0.Settings> {
-    return $Call.ByID(3430750389);
+    return $Call.ByID(3899430852);
 }
 
 export function GetTasks(): $CancellablePromise<downloader$0.TaskInfo[] | null> {
-    return $Call.ByID(1945089658);
+    return $Call.ByID(3644940305);
 }
 
 /**
  * InspectImage 根据镜像地址查询其支持的系统与 CPU 架构列表。
  */
 export function InspectImage(imageRef: string): $CancellablePromise<downloader$0.ImageInspectResult | null> {
-    return $Call.ByID(3835461325, imageRef);
+    return $Call.ByID(1661609694, imageRef);
 }
 
 export function MoveTaskFile(id: string, destDir: string): $CancellablePromise<void> {
-    return $Call.ByID(1421306302, id, destDir);
+    return $Call.ByID(1057942405, id, destDir);
 }
 
 export function MoveToTrash(id: string): $CancellablePromise<void> {
-    return $Call.ByID(3416268482, id);
+    return $Call.ByID(984145159, id);
 }
 
 /**
  * OpenFile 使用系统默认应用打开目标文件。
  */
 export function OpenFile(path: string): $CancellablePromise<void> {
-    return $Call.ByID(1796793642, path);
+    return $Call.ByID(405679197, path);
 }
 
 /**
  * OpenFileLocation 在系统文件管理器中打开或定位目标文件。
  */
 export function OpenFileLocation(path: string): $CancellablePromise<void> {
-    return $Call.ByID(3328314841, path);
+    return $Call.ByID(768434798, path);
 }
 
 export function PauseAll(): $CancellablePromise<void> {
-    return $Call.ByID(3407938101);
+    return $Call.ByID(1218346954);
 }
 
 export function PauseTask(id: string): $CancellablePromise<void> {
-    return $Call.ByID(1880221227, id);
+    return $Call.ByID(874056822, id);
 }
 
 export function RemoveTask(id: string, deleteFiles: boolean): $CancellablePromise<void> {
-    return $Call.ByID(344877113, id, deleteFiles);
+    return $Call.ByID(2971715458, id, deleteFiles);
 }
 
 export function RenameTask(id: string, newName: string): $CancellablePromise<void> {
-    return $Call.ByID(1058958659, id, newName);
+    return $Call.ByID(369426876, id, newName);
 }
 
 export function RestoreFromTrash(id: string): $CancellablePromise<void> {
-    return $Call.ByID(1049498376, id);
+    return $Call.ByID(499619895, id);
 }
 
 export function ResumeAll(): $CancellablePromise<void> {
-    return $Call.ByID(2426870186);
+    return $Call.ByID(2436587999);
 }
 
 export function ResumeTask(id: string): $CancellablePromise<void> {
-    return $Call.ByID(3538865878, id);
+    return $Call.ByID(254575873, id);
 }
 
 export function RetryTask(id: string): $CancellablePromise<void> {
-    return $Call.ByID(181424315, id);
+    return $Call.ByID(1805408726, id);
 }
 
 export function SaveSettings(settings: downloader$0.Settings): $CancellablePromise<downloader$0.Settings> {
-    return $Call.ByID(3069993828, settings);
+    return $Call.ByID(1287376079, settings);
 }
 
 export function TestMirrors(mirrors: string[] | null): $CancellablePromise<downloader$0.MirrorTestResult[] | null> {
-    return $Call.ByID(2716273512, mirrors);
+    return $Call.ByID(1707709601, mirrors);
 }
