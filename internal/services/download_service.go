@@ -9,7 +9,7 @@ import (
 	"runtime"
 	"strings"
 
-	"cnb.cool/jun3.work/docker/downloader/internal/downloader"
+	"github.com/jun3372/docker-downloader/internal/downloader"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 

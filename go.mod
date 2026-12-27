@@ -1,4 +1,4 @@
-module cnb.cool/jun3.work/docker/downloader
+module github.com/jun3372/docker-downloader
 
 go 1.27.5
 

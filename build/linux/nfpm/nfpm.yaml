@@ -12,7 +12,7 @@ priority: "optional"
 maintainer: "jun3.work <support@jun3.work>"
 description: "Docker 镜像下载器 - 基于 Docker Registry API 的镜像 tar 下载器"
 vendor: "jun3.work"
-homepage: "https://cnb.cool/jun3.work/docker/downloader"
+homepage: "https://github.com/jun3372/docker-downloader"
 license: "MIT"
 release: "1"
 

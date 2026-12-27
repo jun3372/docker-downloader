@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"cnb.cool/jun3.work/docker/downloader/internal/registry"
+	"github.com/jun3372/docker-downloader/internal/registry"
 )
 
 type cacheTestReg struct {
