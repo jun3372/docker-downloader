@@ -52,8 +52,12 @@ test: ## 运行测试（go vet + Go 竞态单测 + 前端 TS 类型检查）
 test-live: ## 运行真实联网拉取测试（需可访问镜像加速源）
 	LIVE_TEST=1 $(GO) test -run TestLive -v ./internal/downloader/
 
+# purego 构建下需显式传入 purego 标签：-f 中的 -tags 会覆盖环境变量 GOFLAGS 里的 -tags，
+# 否则绑定生成器会去类型检查 Linux cgo GTK 文件并产生大量警告（可在环境或命令行覆盖）。
+GO_BUILD_TAGS ?= production
+
 bindings: ## 重新生成 Wails TypeScript 绑定
-	$(WAILS3) generate bindings -f '-tags production -trimpath -buildvcs=false -ldflags="-w -s"' -clean=true -ts -i
+	$(WAILS3) generate bindings -f '-tags $(GO_BUILD_TAGS) -trimpath -buildvcs=false -ldflags="-w -s"' -clean=true -ts -i
 
 build-frontend: ## 安装前端依赖并构建生产前端产物
 	cd frontend && $(NPM) install
