@@ -23,6 +23,7 @@ func main() {
 		Description: "基于 Docker Registry HTTP API 的高速镜像 tar 下载器",
 		Services: []application.Service{
 			application.NewService(services.NewDownloadService()),
+			application.NewService(services.NewProjectService()),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

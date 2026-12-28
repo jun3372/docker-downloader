@@ -1,5 +1,13 @@
 import { Events } from '@wailsio/runtime';
-import { DownloadService } from '../bindings/github.com/jun3372/docker-downloader/internal/services';
+import { DownloadService, ProjectService } from '../bindings/github.com/jun3372/docker-downloader/internal/services';
+import type { ComposeFileSelection } from '../bindings/github.com/jun3372/docker-downloader/internal/services/models';
+import type {
+  Project,
+  Service,
+  ServiceInput,
+  ComposeParseResult,
+  ImportResult,
+} from '../bindings/github.com/jun3372/docker-downloader/internal/projects/models';
 import type {
   TaskInfo,
   Settings,
@@ -12,7 +20,23 @@ import type {
   PlatformInfo,
 } from '../bindings/github.com/jun3372/docker-downloader/internal/downloader/models';
 
-export type { TaskInfo, Settings, Snapshot, MirrorTestResult, ImageInspectResult, LayerInfo, ImageSpec, BundleImageInfo, PlatformInfo };
+export type {
+  TaskInfo,
+  Settings,
+  Snapshot,
+  MirrorTestResult,
+  ImageInspectResult,
+  LayerInfo,
+  ImageSpec,
+  BundleImageInfo,
+  PlatformInfo,
+  Project,
+  Service,
+  ServiceInput,
+  ComposeParseResult,
+  ImportResult,
+  ComposeFileSelection,
+};
 
 export const api = {
   inspectImage: (imageRef: string) => DownloadService.InspectImage(imageRef),
@@ -42,6 +66,22 @@ export const api = {
   chooseTargetFile: () => DownloadService.ChooseTargetFile(),
   openFile: (path: string) => DownloadService.OpenFile(path),
   openFileLocation: (path: string) => DownloadService.OpenFileLocation(path),
+
+  listProjects: () => ProjectService.ListProjects(),
+  getProject: (id: string) => ProjectService.GetProject(id),
+  createProject: (name: string, description: string) => ProjectService.CreateProject(name, description),
+  updateProject: (id: string, name: string, description: string) => ProjectService.UpdateProject(id, name, description),
+  deleteProject: (id: string) => ProjectService.DeleteProject(id),
+  createService: (projectId: string, input: ServiceInput) => ProjectService.CreateService(projectId, input),
+  updateService: (id: string, input: ServiceInput) => ProjectService.UpdateService(id, input),
+  deleteService: (id: string) => ProjectService.DeleteService(id),
+  parseCompose: (contents: string[], envContent: string, projectId: string) =>
+    ProjectService.ParseCompose(contents, envContent, projectId),
+  importCompose: (projectId: string, contents: string[], envContent: string, conflictMode: string) =>
+    ProjectService.ImportCompose(projectId, contents, envContent, conflictMode),
+  exportCompose: (projectId: string) => ProjectService.ExportCompose(projectId),
+  chooseComposeFiles: () => ProjectService.ChooseComposeFiles(),
+  saveComposeFile: (defaultName: string, content: string) => ProjectService.SaveComposeFile(defaultName, content),
 };
 
 export function onProgress(cb: (snap: Snapshot) => void): () => void {

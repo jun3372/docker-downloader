@@ -18,12 +18,16 @@ type DownloadService struct {
 	manager *downloader.Manager
 }
 
-func NewDownloadService() *DownloadService {
+func defaultDBPath() string {
 	cfgDir, err := os.UserConfigDir()
 	if err != nil {
 		cfgDir = "."
 	}
-	dbPath := filepath.Join(cfgDir, "docker-downloader", "app.db")
+	return filepath.Join(cfgDir, "docker-downloader", "app.db")
+}
+
+func NewDownloadService() *DownloadService {
+	dbPath := defaultDBPath()
 	settings := downloader.DefaultSettings()
 	if saved, ok := downloader.LoadSavedSettings(dbPath); ok {
 		// 若仍是旧版自动生成的默认子目录（用户未手动改过），自动升级为系统下载目录
@@ -149,6 +153,7 @@ func (s *DownloadService) ChooseDirectory() (string, error) {
 	if wins := app.Window.GetAll(); len(wins) > 0 {
 		dlg = dlg.AttachToWindow(wins[0])
 	}
+	resetSystemDialogCursor()
 	return dlg.PromptForSingleSelection()
 }
 
@@ -184,6 +189,7 @@ func (s *DownloadService) ChooseTargetFile() (SaveTarget, error) {
 	if wins := app.Window.GetAll(); len(wins) > 0 {
 		dlg = dlg.AttachToWindow(wins[0])
 	}
+	resetSystemDialogCursor()
 	path, err := dlg.PromptForSingleSelection()
 	if path == "" {
 		return SaveTarget{}, nil
