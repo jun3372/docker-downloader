@@ -160,3 +160,35 @@ export function defaultBundleTarFileName(items: { ref: string; platforms: string
   const clean = `${repoPart}_${tagPart}_bundle_${items.length}.tar`.replace(/[\\/\x00*?"<>|]/g, '_');
   return clean;
 }
+
+// splitImageRef 将镜像引用拆分为仓库地址与 Tag（无显式 Tag 时 tag 为空，hasExplicitTag 标记是否自带 Tag/digest）。
+export function splitImageRef(ref: string): { repo: string; tag: string; hasExplicitTag: boolean } {
+  const s = ref.trim();
+  const atIdx = s.lastIndexOf('@');
+  if (atIdx >= 0) {
+    return { repo: s.slice(0, atIdx), tag: s.slice(atIdx + 1), hasExplicitTag: true };
+  }
+  const lastSlash = s.lastIndexOf('/');
+  const lastColon = s.lastIndexOf(':');
+  // 最后一个 '/' 之后才出现的 ':' 才是 tag 分隔符（排除 localhost:5000 端口）
+  if (lastColon > lastSlash) {
+    return { repo: s.slice(0, lastColon), tag: s.slice(lastColon + 1), hasExplicitTag: true };
+  }
+  return { repo: s, tag: '', hasExplicitTag: false };
+}
+
+// composeImageRef 合并地址与 Tag 输入框的值：
+// - tag 非空时优先使用 tag（若地址里已含 :tag 则覆盖它），digest 前缀 sha256: 用 '@' 拼接；
+// - tag 为空时原样返回地址（保留地址自带的 tag 或使用仓库默认 latest）。
+export function composeImageRef(repo: string, tag: string): string {
+  const r = repo.trim();
+  const t = tag.trim();
+  if (!r || !t) return r;
+  const parts = splitImageRef(r);
+  if (parts.hasExplicitTag) {
+    if (parts.repo.includes('@')) return r; // digest 原引用保持不变
+    return `${parts.repo}:${t}`;
+  }
+  if (t.startsWith('sha256:')) return `${r}@${t}`;
+  return `${r}:${t}`;
+}

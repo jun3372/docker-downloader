@@ -2551,3 +2551,27 @@ input, textarea {
 .th-proj-warning-item {
   word-break: break-all;
 }
+
+.th-proj-paste-preview {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.th-proj-paste-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.th-proj-paste-line code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--text-main);
+  user-select: text;
+  word-break: break-all;
+  text-align: right;
+}
