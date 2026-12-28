@@ -38,16 +38,17 @@ jobs:
     timeout-minutes: 60
     env:
       GOFLAGS: -tags=purego # 避免 go vet / go test 触发 Wails GTK/WebKit cgo 依赖
+      GO_BUILD_TAGS: production,purego # 绑定生成 -tags 覆盖 GOFLAGS，需显式带 purego 避免 cgo 类型检查告警
       LINUX_ARCHES: 'amd64 arm64'
       LINUX_PUREGO: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: '22'
           cache: npm
@@ -93,7 +94,7 @@ jobs:
           done
           ls -lh dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: linux-dist
           path: dist/*
@@ -109,13 +110,13 @@ jobs:
       MACOS_PUREGO: '1' # 纯 Go 交叉编译 arm64 + amd64，免 CGO 交叉依赖
       MACOS_ARCHES: 'arm64 amd64'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: '22'
           cache: npm
@@ -151,7 +152,7 @@ jobs:
           done
           ls -lh dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: macos-dist
           path: dist/*
@@ -166,13 +167,13 @@ jobs:
     env:
       WINDOWS_ARCHES: 'amd64 arm64'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: '22'
           cache: npm
@@ -223,7 +224,7 @@ jobs:
           done
           ls -lh dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: windows-dist
           path: dist/*
@@ -239,12 +240,12 @@ jobs:
     needs: [build-linux, build-macos, build-windows]
     steps:
       - name: Checkout（完整 tag 历史用于生成更新日志区间）
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
       - name: 汇总三平台构建产物
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           path: dist
           merge-multiple: true
@@ -264,7 +265,7 @@ jobs:
             NOTES_FILE=release-notes.md ./scripts/generate-release-notes.sh
 
       - name: 创建 Release 并上传全部产物
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           body_path: release-notes.md
           files: dist/*
