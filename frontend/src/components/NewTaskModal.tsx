@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { api, type ImageInspectResult, type PlatformInfo } from '../api';
+import { api } from '../api';
+import { fetchInspectItem, type ImageItem } from '../imageInspect';
 import { usePrefs } from '../i18n';
 import { defaultBundleTarFileName } from '../utils';
 import { CheckIcon, CloseIcon, FolderIcon } from './Icons';
@@ -14,17 +15,6 @@ const EXAMPLES = ['nginx:alpine', 'alpine:latest', 'redis:7', 'nginx:1.27'];
 
 type Step = 1 | 2 | 3;
 
-interface ImageItem {
-  ref: string;
-  platforms: PlatformInfo[];
-  selected: string[];
-  defaultPlatform: string;
-  usedMirror: string;
-  error: string;
-  querying: boolean;
-}
-
-// parseImageRefs 按行解析镜像地址，忽略空行与 # 注释，去重保序；同一行用空格/逗号分隔也一并拆开。
 export function parseImageRefs(input: string): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
@@ -40,25 +30,6 @@ export function parseImageRefs(input: string): string[] {
     }
   }
   return out;
-}
-
-function inspectResultToItem(ref: string, res: ImageInspectResult | null, prevSelected?: string[]): ImageItem {
-  if (!res || !res.platforms || res.platforms.length === 0) {
-    return { ref, platforms: [], selected: [], defaultPlatform: '', usedMirror: '', error: '', querying: false };
-  }
-  const valid = res.platforms.map((p) => p.platform);
-  const def = res.defaultPlatform || valid[0] || '';
-  const kept = (prevSelected ?? []).filter((p) => valid.includes(p));
-  const nextSel = prevSelected ? (kept.length > 0 ? kept : (def ? [def] : valid.slice(0, 1))) : (def ? [def] : valid.slice(0, 1));
-  return {
-    ref,
-    platforms: res.platforms,
-    selected: nextSel,
-    defaultPlatform: def || valid[0],
-    usedMirror: res.usedMirror || '',
-    error: '',
-    querying: false,
-  };
 }
 
 export default function NewTaskModal({ initialOutputDir, onClose, onCreated }: Props) {
@@ -88,27 +59,8 @@ export default function NewTaskModal({ initialOutputDir, onClose, onCreated }: P
   const defaultNameFor = (list: ImageItem[]) =>
     defaultBundleTarFileName(list.map((it) => ({ ref: it.ref, platforms: it.selected })));
 
-  // 查询单个镜像平台（失败返回带 error 的占位项，不阻断其它镜像）
-  const fetchOneItem = async (ref: string, prevSelected?: string[]): Promise<ImageItem> => {
-    try {
-      const res = await api.inspectImage(ref);
-      if (!res || !res.platforms || res.platforms.length === 0) {
-        throw new Error(t('newtask.errNoPlats'));
-      }
-      return inspectResultToItem(ref, res, prevSelected);
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      return {
-        ref,
-        platforms: [],
-        selected: [],
-        defaultPlatform: '',
-        usedMirror: '',
-        error: msg || t('newtask.errInspect'),
-        querying: false,
-      };
-    }
-  };
+  const fetchOneItem = (ref: string, prevSelected?: string[]): Promise<ImageItem> =>
+    fetchInspectItem(ref, t, prevSelected);
 
   // 只有点击「下一步」才触发查询，输入过程绝不自动拉取架构；多个镜像并发查询
   const queryAndNext = async () => {

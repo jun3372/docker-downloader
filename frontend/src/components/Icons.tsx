@@ -294,3 +294,31 @@ export function RestoreIcon({ size = 14, className }: IconProps) {
     </svg>
   );
 }
+
+export function LayersIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg {...strokeProps(size)} className={className}>
+      <path d="M12 3l9 5-9 5-9-5 9-5z" />
+      <path d="M3 12l9 5 9-5" />
+      <path d="M3 16l9 5 9-5" />
+    </svg>
+  );
+}
+
+export function EditIcon({ size = 14, className }: IconProps) {
+  return (
+    <svg {...strokeProps(size)} className={className}>
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+    </svg>
+  );
+}
+
+export function BackIcon({ size = 14, className }: IconProps) {
+  return (
+    <svg {...strokeProps(size)} className={className}>
+      <path d="M19 12H5" />
+      <path d="M11 18l-6-6 6-6" />
+    </svg>
+  );
+}
