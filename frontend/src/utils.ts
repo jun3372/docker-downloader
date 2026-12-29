@@ -16,7 +16,12 @@ export function formatSpeed(bps: number | undefined): string {
   return `${formatBytes(bps)}/s`;
 }
 
-// formatBytesCompact 返回不带空格的紧凑大小（如 212.1MB、41KB），对齐参考截图样式。
+function formatCompactValue(v: number): string {
+  const raw = v >= 10 ? v.toFixed(1) : v.toFixed(2);
+  return raw.replace(/\.00$/, '').replace(/(\.\d)0$/, '$1');
+}
+
+// formatBytesCompact 返回不带空格的紧凑大小（如 129.4MB、41KB），对齐参考截图样式。
 export function formatBytesCompact(n: number | undefined): string {
   if (!n || n <= 0) return '0KB';
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -27,8 +32,31 @@ export function formatBytesCompact(n: number | undefined): string {
     idx++;
   }
   if (idx === 0) return `${Math.round(v)}B`;
-  const s = v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2);
-  return `${s.replace(/\.0+$/, '')}${units[idx]}`;
+  return `${formatCompactValue(v)}${units[idx]}`;
+}
+
+// formatSpeedParts 将速度拆分为数值与单位（如 { value: '5.6', unit: 'MB/s' }），便于大号数字 + 小号单位排版。
+export function formatSpeedParts(bps: number | undefined): { value: string; unit: string } {
+  if (!bps || bps <= 0) return { value: '0', unit: 'B/s' };
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let idx = 0;
+  let v = bps;
+  while (v >= 1024 && idx < units.length - 1) {
+    v /= 1024;
+    idx++;
+  }
+  if (idx === 0) return { value: `${Math.round(v)}`, unit: 'B/s' };
+  return { value: formatCompactValue(v), unit: `${units[idx]}/s` };
+}
+
+// formatDuration 将秒数格式化为 HH:MM:SS（用于「剩余 00:00:00」展示）。
+export function formatDuration(seconds: number | undefined): string {
+  const total = Math.max(0, Math.floor(seconds || 0));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(h)}:${pad(m)}:${pad(s)}`;
 }
 
 // formatDateTime 格式化为 YYYY/M/D HH:mm。

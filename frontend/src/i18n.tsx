@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 export type Locale = 'zh-CN' | 'zh-TW' | 'en-US';
 export type ThemeMode = 'light' | 'dark' | 'system';
@@ -40,8 +40,21 @@ const zhCN: Record<string, string> = {
   'task.failReason': '失败原因：',
   'empty.title': '暂无下载任务',
   'empty.filteredTitle': '当前分类下没有任务',
-  'empty.sub': '点击右上角 ＋ 或左侧「新建任务」，输入镜像地址并选择支持的架构开始下载',
+  'empty.sub': '输入镜像地址并选择支持的架构，即可开始高速下载',
   'empty.createBtn': '新建下载任务',
+  'action.newShort': '新建',
+  'action.clearSearch': '清空搜索',
+  'action.start': '开始',
+  'action.pause': '暂停',
+  'action.delete': '删除',
+  'action.restore': '还原',
+  'action.more': '更多操作',
+  'action.openOutputDir': '打开下载目录',
+  'statusbar.emptyHint': '支持多镜像合并与多架构打包下载',
+  'statusbar.activeHint': '正在下载 {count} 项任务',
+  'statusbar.poolUsage': '协程池 {active}/{max}',
+  'task.downloadedLayers': '已下载 {done}/{total} 层',
+  'task.remaining': '剩余 {time}',
   'tip.pause': '暂停任务',
   'tip.resume': '继续下载',
   'tip.retry': '重试',
@@ -254,6 +267,8 @@ const zhCN: Record<string, string> = {
   'proj.deleteServiceConfirmTip': '仅移除该服务的配置记录，不影响已下载的文件与下载任务。',
   'proj.form.nameLabel': '项目名称',
   'proj.form.namePlaceholder': '例如：生产环境基础组件',
+  'proj.form.nameRequired': '请输入项目名称',
+  'proj.form.descTip': '可输入多行描述；在描述框内按 ⌘/Ctrl + Enter 快速保存',
   'proj.form.descLabel': '项目描述（可选）',
   'proj.form.descPlaceholder': '简单描述该项目的用途',
   'proj.svcForm.nameLabel': '服务名称',
@@ -338,8 +353,21 @@ const zhTW: Record<string, string> = {
   'task.failReason': '失敗原因：',
   'empty.title': '暫無下載任務',
   'empty.filteredTitle': '當前分類下沒有任務',
-  'empty.sub': '點擊右上角 ＋ 或左側「新建任務」，輸入鏡像地址並選擇支援的架構開始下載',
+  'empty.sub': '輸入鏡像地址並選擇支援的架構，即可開始高速下載',
   'empty.createBtn': '新建下載任務',
+  'action.newShort': '新建',
+  'action.clearSearch': '清空搜尋',
+  'action.start': '開始',
+  'action.pause': '暫停',
+  'action.delete': '刪除',
+  'action.restore': '還原',
+  'action.more': '更多操作',
+  'action.openOutputDir': '打開下載目錄',
+  'statusbar.emptyHint': '支援多鏡像合併與多架構打包下載',
+  'statusbar.activeHint': '正在下載 {count} 項任務',
+  'statusbar.poolUsage': '協程池 {active}/{max}',
+  'task.downloadedLayers': '已下載 {done}/{total} 層',
+  'task.remaining': '剩餘 {time}',
   'tip.pause': '暫停任務',
   'tip.resume': '繼續下載',
   'tip.retry': '重試',
@@ -537,6 +565,8 @@ const zhTW: Record<string, string> = {
   'proj.deleteServiceConfirmTip': '僅移除該服務的配置記錄，不影響已下載的檔案與下載任務。',
   'proj.form.nameLabel': '專案名稱',
   'proj.form.namePlaceholder': '例如：生產環境基礎元件',
+  'proj.form.nameRequired': '請輸入專案名稱',
+  'proj.form.descTip': '可輸入多行描述；在描述框內按 ⌘/Ctrl + Enter 快速儲存',
   'proj.form.descLabel': '專案描述（可選）',
   'proj.form.descPlaceholder': '簡單描述該專案的用途',
   'proj.svcForm.nameLabel': '服務名稱',
@@ -627,8 +657,21 @@ const enUS: Record<string, string> = {
   'task.failReason': 'Error: ',
   'empty.title': 'No download tasks',
   'empty.filteredTitle': 'No tasks in this view',
-  'empty.sub': 'Click the blue ＋ button or "New Task" to enter an image and pick supported architectures',
+  'empty.sub': 'Enter an image reference and choose supported architectures to start downloading',
   'empty.createBtn': 'New Download Task',
+  'action.newShort': 'New',
+  'action.clearSearch': 'Clear search',
+  'action.start': 'Start',
+  'action.pause': 'Pause',
+  'action.delete': 'Delete',
+  'action.restore': 'Restore',
+  'action.more': 'More actions',
+  'action.openOutputDir': 'Open download folder',
+  'statusbar.emptyHint': 'Multi-image bundles & multi-arch packaging supported',
+  'statusbar.activeHint': 'Downloading {count} task(s)',
+  'statusbar.poolUsage': 'Workers {active}/{max}',
+  'task.downloadedLayers': '{done}/{total} layers',
+  'task.remaining': 'Remaining {time}',
   'tip.pause': 'Pause task',
   'tip.resume': 'Resume download',
   'tip.retry': 'Retry',
@@ -841,6 +884,8 @@ const enUS: Record<string, string> = {
   'proj.deleteServiceConfirmTip': 'Only removes this service configuration. Downloaded files and tasks are not affected.',
   'proj.form.nameLabel': 'Project Name',
   'proj.form.namePlaceholder': 'e.g. Production Base Stack',
+  'proj.form.nameRequired': 'Please enter a project name',
+  'proj.form.descTip': 'Multi-line supported. Press ⌘/Ctrl + Enter inside the box to save',
   'proj.form.descLabel': 'Description (optional)',
   'proj.form.descPlaceholder': 'Brief description of this project',
   'proj.svcForm.nameLabel': 'Service Name',
@@ -955,10 +1000,41 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const resolvedTheme: ResolvedTheme = theme === 'system' ? (sysDark ? 'dark' : 'light') : theme;
+  const firstThemeRef = useRef(true);
+  const themeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = resolvedTheme;
+    const root = document.documentElement;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (firstThemeRef.current) {
+      firstThemeRef.current = false;
+      root.classList.remove('th-theme-switching');
+      root.dataset.theme = resolvedTheme;
+      return;
+    }
+    if (themeTimerRef.current !== null) {
+      window.clearTimeout(themeTimerRef.current);
+      themeTimerRef.current = null;
+    }
+    if (reduced) {
+      root.classList.remove('th-theme-switching');
+      root.dataset.theme = resolvedTheme;
+      return;
+    }
+    root.classList.add('th-theme-switching');
+    root.dataset.theme = resolvedTheme;
+    themeTimerRef.current = window.setTimeout(() => {
+      root.classList.remove('th-theme-switching');
+      themeTimerRef.current = null;
+    }, 320);
   }, [resolvedTheme]);
+
+  useEffect(() => {
+    return () => {
+      if (themeTimerRef.current !== null) window.clearTimeout(themeTimerRef.current);
+      document.documentElement.classList.remove('th-theme-switching');
+    };
+  }, []);
 
   useEffect(() => {
     document.documentElement.lang = locale;

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { usePrefs } from '../i18n';
 import { copyText } from '../utils';
-import { CloseIcon } from './Icons';
+import ModalShell from './ModalShell';
 
 interface Props {
   projectId: string;
@@ -29,13 +29,10 @@ export default function ExportComposeModal({ projectId, projectName, onClose, on
       .then((text) => { if (!cancelled) setYaml(text || ''); })
       .catch((e) => { if (!cancelled) setError(String(e)); })
       .finally(() => { if (!cancelled) setLoading(false); });
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
     return () => {
       cancelled = true;
-      window.removeEventListener('keydown', onKey);
     };
-  }, [projectId, onClose]);
+  }, [projectId]);
 
   const handleCopy = async () => {
     await copyText(yaml);
@@ -56,28 +53,28 @@ export default function ExportComposeModal({ projectId, projectName, onClose, on
   };
 
   return (
-    <div className="th-modal-mask" onClick={onClose}>
-      <div className="th-modal th-newtask-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="th-modal-header">
-          <div className="th-modal-title">{t('proj.exportTitle')} - {projectName}</div>
-          <button type="button" className="th-modal-close" onClick={onClose}><CloseIcon size={16} /></button>
-        </div>
-        <div className="th-modal-body">
-          {loading ? (
-            <div className="th-step-hint">{t('newtask.querying')}</div>
-          ) : (
-            <pre className="th-proj-yaml-preview">{yaml}</pre>
-          )}
-          {error && <div className="th-alert-error"><div className="th-alert-error-msg">{error}</div></div>}
-        </div>
-        <div className="th-modal-footer">
-          <button type="button" className="th-btn th-btn-ghost" onClick={onClose}>{t('btn.cancel')}</button>
+    <ModalShell
+      size="lg"
+      title={`${t('proj.exportTitle')} - ${projectName}`}
+      onClose={onClose}
+      closeDisabled={saving}
+      bodyClassName="th-export-body"
+      footer={(close) => (
+        <>
+          <button type="button" className="th-btn th-btn-ghost" onClick={close} disabled={saving}>{t('btn.cancel')}</button>
           <button type="button" className="th-btn th-btn-ghost" onClick={() => void handleCopy()} disabled={!yaml}>{t('btn.copy')}</button>
           <button type="button" className="th-btn th-btn-primary" onClick={() => void handleSave()} disabled={!yaml || saving}>
             {t('proj.export.saveFile')}
           </button>
-        </div>
-      </div>
-    </div>
+        </>
+      )}
+    >
+      {loading ? (
+        <div className="th-step-hint">{t('newtask.querying')}</div>
+      ) : (
+        <pre className="th-proj-yaml-preview">{yaml}</pre>
+      )}
+      {error && <div className="th-alert-error"><div className="th-alert-error-msg">{error}</div></div>}
+    </ModalShell>
   );
 }

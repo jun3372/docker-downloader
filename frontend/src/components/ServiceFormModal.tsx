@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { api, type Service } from '../api';
 import { usePrefs } from '../i18n';
 import { composeImageRef, splitImageRef } from '../utils';
-import { CloseIcon } from './Icons';
+import ModalShell from './ModalShell';
 
 interface Props {
   projectId: string;
@@ -17,6 +17,8 @@ interface PasteCandidate {
   tag: string;
 }
 
+const FORM_ID = 'svc-form';
+
 export default function ServiceFormModal({ projectId, initial, onClose, onSaved }: Props) {
   const { t } = usePrefs();
   const initialParts = splitImageRef(initial?.image ?? '');
@@ -28,20 +30,6 @@ export default function ServiceFormModal({ projectId, initial, onClose, onSaved 
   const [error, setError] = useState('');
 
   const extraKeys = initial?.extra ? Object.keys(initial.extra) : [];
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (pasteCandidate) {
-          setPasteCandidate(null);
-          return;
-        }
-        if (!submitting) onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, submitting, pasteCandidate]);
 
   // 仅拦截「粘贴单个完整 地址:tag / digest」的场景；手动输入及带端口的仓库路径（如 localhost:5000/app）不触发
   const onRepoPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
@@ -78,81 +66,78 @@ export default function ServiceFormModal({ projectId, initial, onClose, onSaved 
 
   return (
     <>
-      <div className="th-modal-mask" onClick={() => !submitting && onClose()}>
-        <div className="th-modal th-confirm-modal" onClick={(e) => e.stopPropagation()}>
-          <div className="th-modal-header">
-            <div className="th-modal-title">{initial ? t('proj.svcEditTitle') : t('proj.svcCreateTitle')}</div>
-            <button type="button" className="th-modal-close" onClick={onClose} disabled={submitting} title={t('btn.cancel')}>
-              <CloseIcon size={16} />
+      <ModalShell
+        size="md"
+        title={initial ? t('proj.svcEditTitle') : t('proj.svcCreateTitle')}
+        onClose={onClose}
+        closeDisabled={submitting}
+        bodyClassName="th-form-body"
+        footer={(close) => (
+          <>
+            <button type="button" className="th-btn th-btn-ghost" onClick={close} disabled={submitting}>
+              {t('btn.cancel')}
             </button>
-          </div>
-          <div className="th-modal-body">
-            <div className="th-field-block">
-              <label className="th-field-label">{t('proj.svcForm.nameLabel')}</label>
-              <input
-                className="th-input"
-                style={{ width: '100%' }}
-                value={name}
-                autoFocus
-                placeholder={t('proj.svcForm.namePlaceholder')}
-                onChange={(e) => { setName(e.target.value); if (error) setError(''); }}
-              />
-              <div className="th-field-tip">{t('proj.svcForm.nameTip')}</div>
-            </div>
-            <div className="th-field-block">
-              <label className="th-field-label">{t('proj.svcForm.imageLabel')}</label>
-              <input
-                className="th-input"
-                style={{ width: '100%' }}
-                value={repo}
-                placeholder="nginx 或 registry.example.com/ns/app"
-                onChange={(e) => { setRepo(e.target.value); if (error) setError(''); }}
-                onPaste={onRepoPaste}
-              />
-            </div>
-            <div className="th-field-block">
-              <label className="th-field-label">{t('proj.svcForm.tagLabel')}</label>
-              <input
-                className="th-input"
-                style={{ width: '100%' }}
-                value={tag}
-                placeholder={t('proj.svcForm.tagPlaceholder')}
-                onChange={(e) => { setTag(e.target.value); if (error) setError(''); }}
-                onKeyDown={(e) => { if (e.key === 'Enter') void submit(); }}
-              />
-              <div className="th-field-tip">{t('proj.svcForm.tagTip')}</div>
-            </div>
-            {extraKeys.length > 0 && (
-              <div className="th-field-tip" style={{ marginBottom: 8 }}>
-                {t('proj.svcForm.extraKeep', { count: extraKeys.length, keys: extraKeys.join(', ') })}
-              </div>
-            )}
-            {error && <div className="th-alert-error"><div className="th-alert-error-msg">{error}</div></div>}
-          </div>
-          <div className="th-modal-footer">
-            <button type="button" className="th-btn th-btn-ghost" onClick={onClose} disabled={submitting}>{t('btn.cancel')}</button>
-            <button type="button" className="th-btn th-btn-primary" onClick={() => void submit()} disabled={submitting}>
+            <button type="submit" form={FORM_ID} className="th-btn th-btn-primary" disabled={submitting}>
               {t('btn.confirm')}
             </button>
+          </>
+        )}
+      >
+        <form id={FORM_ID} className="th-form-inner" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+          <div className="th-field-block">
+            <label className="th-field-label" htmlFor="svc-form-name">{t('proj.svcForm.nameLabel')}</label>
+            <input
+              id="svc-form-name"
+              className={`th-input${!!error && !name.trim() ? ' th-input-invalid' : ''}`}
+              value={name}
+              autoFocus
+              placeholder={t('proj.svcForm.namePlaceholder')}
+              onChange={(e) => { setName(e.target.value); if (error) setError(''); }}
+            />
+            <div className="th-field-tip">{t('proj.svcForm.nameTip')}</div>
           </div>
-        </div>
-      </div>
+          <div className="th-field-block">
+            <label className="th-field-label" htmlFor="svc-form-repo">{t('proj.svcForm.imageLabel')}</label>
+            <input
+              id="svc-form-repo"
+              className={`th-input${!!error && !!name.trim() && !repo.trim() ? ' th-input-invalid' : ''}`}
+              value={repo}
+              placeholder="nginx 或 registry.example.com/ns/app"
+              onChange={(e) => { setRepo(e.target.value); if (error) setError(''); }}
+              onPaste={onRepoPaste}
+            />
+          </div>
+          <div className="th-field-block">
+            <label className="th-field-label" htmlFor="svc-form-tag">{t('proj.svcForm.tagLabel')}</label>
+            <input
+              id="svc-form-tag"
+              className="th-input"
+              value={tag}
+              placeholder={t('proj.svcForm.tagPlaceholder')}
+              onChange={(e) => { setTag(e.target.value); if (error) setError(''); }}
+            />
+            <div className="th-field-tip">{t('proj.svcForm.tagTip')}</div>
+          </div>
+          {extraKeys.length > 0 && (
+            <div className="th-field-tip">
+              {t('proj.svcForm.extraKeep', { count: extraKeys.length, keys: extraKeys.join(', ') })}
+            </div>
+          )}
+          {error && <div className="th-alert-error"><div className="th-alert-error-msg">{error}</div></div>}
+        </form>
+      </ModalShell>
 
       {pasteCandidate && (
-        <div className="th-modal-mask" style={{ zIndex: 1200 }} onClick={() => setPasteCandidate(null)}>
-          <div className="th-modal th-confirm-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="th-modal-header">
-              <div className="th-modal-title">{t('proj.svcForm.pasteSplitTitle')}</div>
-              <button type="button" className="th-modal-close" onClick={() => setPasteCandidate(null)}><CloseIcon size={16} /></button>
-            </div>
-            <div className="th-modal-body">
-              <p className="th-confirm-desc" style={{ marginTop: 0 }}>{t('proj.svcForm.pasteSplitDesc', { oldTag: tag || '-' })}</p>
-              <div className="th-proj-paste-preview">
-                <div className="th-proj-paste-line"><span className="th-field-label">{t('proj.svcForm.imageLabel')}</span><code>{pasteCandidate.repo}</code></div>
-                <div className="th-proj-paste-line"><span className="th-field-label">Tag</span><code>{pasteCandidate.tag}</code></div>
-              </div>
-            </div>
-            <div className="th-modal-footer" style={{ flexWrap: 'wrap' }}>
+        <ModalShell
+          size="sm"
+          title={t('proj.svcForm.pasteSplitTitle')}
+          onClose={() => setPasteCandidate(null)}
+          footerClassName="th-footer-wrap"
+          footer={(close) => (
+            <>
+              <button type="button" className="th-btn th-btn-ghost" onClick={close}>
+                {t('btn.cancel')}
+              </button>
               <button
                 type="button"
                 className="th-btn th-btn-ghost"
@@ -176,9 +161,15 @@ export default function ServiceFormModal({ projectId, initial, onClose, onSaved 
               >
                 {t('proj.svcForm.pasteSplitConfirm')}
               </button>
-            </div>
+            </>
+          )}
+        >
+          <p className="th-confirm-desc">{t('proj.svcForm.pasteSplitDesc', { oldTag: tag || '-' })}</p>
+          <div className="th-proj-paste-preview">
+            <div className="th-proj-paste-line"><span className="th-field-label">{t('proj.svcForm.imageLabel')}</span><code>{pasteCandidate.repo}</code></div>
+            <div className="th-proj-paste-line"><span className="th-field-label">Tag</span><code>{pasteCandidate.tag}</code></div>
           </div>
-        </div>
+        </ModalShell>
       )}
     </>
   );

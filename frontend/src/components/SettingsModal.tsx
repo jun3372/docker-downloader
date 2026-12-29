@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { api, type MirrorTestResult, type Settings } from '../api';
 import { usePrefs, type Locale, type ThemeMode } from '../i18n';
 import { getCreateSwitchPref, setCreateSwitchPref } from '../utils';
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon, FolderIcon, GlobeIcon, HexIcon, SlidersIcon } from './Icons';
+import ModalShell from './ModalShell';
 
 export type SettingsTab = 'general' | 'mirrors' | 'advanced';
 
@@ -56,14 +57,6 @@ export default function SettingsModal({ settings, initialTab = 'general', onClos
   const [testResults, setTestResults] = useState<Record<string, MirrorTestResult>>({});
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !saving) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, saving]);
 
   const addMirror = () => {
     const v = newMirror.trim().replace(/\/+$/, '');
@@ -138,9 +131,22 @@ export default function SettingsModal({ settings, initialTab = 'general', onClos
   };
 
   return (
-    <div className="th-modal-mask" onClick={() => !saving && onClose()}>
-      <div className="th-modal th-settings-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="th-modal-body th-set-body">
+    <ModalShell
+      size="lg"
+      className="th-settings-modal"
+      title={t('tip.settings')}
+      onClose={onClose}
+      closeDisabled={saving}
+      bodyClassName="th-set-body"
+      footer={(close) => (
+        <>
+          <button type="button" className="th-btn th-btn-ghost" onClick={close} disabled={saving}>{t('btn.cancel')}</button>
+          <button type="button" className="th-btn th-btn-primary" onClick={save} disabled={saving}>
+            {saving ? t('settings.saving') : t('settings.save')}
+          </button>
+        </>
+      )}
+    >
           <div className="th-set-tabs">
             <button type="button" className={`th-set-tab ${tab === 'general' ? 'active' : ''}`} onClick={() => setTab('general')}>
               <HexIcon />
@@ -187,7 +193,7 @@ export default function SettingsModal({ settings, initialTab = 'general', onClos
               <section className="th-set-sec">
                 <div className="th-set-sec-label">{t('settings.langLabel')}</div>
                 <div className="th-set-sec-body">
-                  <div className="th-set-inline-row" style={{ gap: 22 }}>
+                  <div className="th-set-inline-row th-set-radio-row">
                     {(['zh-CN', 'zh-TW', 'en-US'] as Locale[]).map((l) => (
                       <label className="th-radio" key={l}>
                         <input
@@ -206,7 +212,7 @@ export default function SettingsModal({ settings, initialTab = 'general', onClos
               <section className="th-set-sec">
                 <div className="th-set-sec-label">{t('settings.themeLabel')}</div>
                 <div className="th-set-sec-body">
-                  <div className="th-set-inline-row" style={{ gap: 22 }}>
+                  <div className="th-set-inline-row th-set-radio-row">
                     {(['light', 'dark', 'system'] as ThemeMode[]).map((m) => (
                       <label className="th-radio" key={m}>
                         <input
@@ -249,7 +255,7 @@ export default function SettingsModal({ settings, initialTab = 'general', onClos
               <section className="th-set-sec">
                 <div className="th-set-sec-label">{t('settings.locationLabel')}</div>
                 <div className="th-set-sec-body">
-                  <div className="th-set-inline-row" style={{ flexWrap: 'nowrap' }}>
+                  <div className="th-set-inline-row th-set-nowrap">
                     <div className="th-dir-capsule" title={draft.defaultOutputDir}>
                       <span className="th-dir-folder"><FolderIcon size={17} /></span>
                       <span>{draft.defaultOutputDir}</span>
@@ -281,7 +287,7 @@ export default function SettingsModal({ settings, initialTab = 'general', onClos
                     {t('settings.cacheEnabled')}
                   </label>
                   <fieldset disabled={!draft.cacheEnabled} className="th-set-fieldset">
-                  <div className="th-set-inline-row" style={{ flexWrap: 'nowrap' }}>
+                  <div className="th-set-inline-row th-set-nowrap">
                     <div className="th-dir-capsule" title={draft.cacheDir}>
                       <span className="th-dir-folder"><FolderIcon size={17} /></span>
                       <span>{draft.cacheDir}</span>
@@ -300,7 +306,7 @@ export default function SettingsModal({ settings, initialTab = 'general', onClos
                     />
                   </div>
                   </fieldset>
-                  <div style={{ fontSize: 12, color: 'var(--text-sub)', lineHeight: 1.6 }}>
+                  <div className="th-set-tip">
                     {t('settings.cacheDirTip')}
                   </div>
                 </div>
@@ -309,7 +315,7 @@ export default function SettingsModal({ settings, initialTab = 'general', onClos
           )}
 
           {tab === 'mirrors' && (
-            <section className="th-set-sec" style={{ borderBottom: 'none' }}>
+            <section className="th-set-sec th-set-sec-plain">
               <div className="th-set-sec-label">{t('settings.mirrorsLabel')}</div>
               <div className="th-set-sec-body">
                 <div className="th-mirror-toolbar">
@@ -352,7 +358,7 @@ export default function SettingsModal({ settings, initialTab = 'general', onClos
           )}
 
           {tab === 'advanced' && (
-            <section className="th-set-sec" style={{ borderBottom: 'none' }}>
+            <section className="th-set-sec th-set-sec-plain">
               <div className="th-set-sec-label">{t('settings.advancedLabel')}</div>
               <div className="th-set-sec-body">
                 <div className="th-set-adv-grid">
@@ -384,15 +390,6 @@ export default function SettingsModal({ settings, initialTab = 'general', onClos
             </div>
           )}
           </div>
-        </div>
-
-        <div className="th-modal-footer">
-          <button type="button" className="th-btn th-btn-ghost" onClick={onClose} disabled={saving}>{t('btn.cancel')}</button>
-          <button type="button" className="th-btn th-btn-primary" onClick={save} disabled={saving}>
-            {saving ? t('settings.saving') : t('settings.save')}
-          </button>
-        </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 }

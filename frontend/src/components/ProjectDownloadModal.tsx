@@ -3,7 +3,8 @@ import { api, type ImageSpec, type Service } from '../api';
 import { fetchInspectItem, type ImageItem } from '../imageInspect';
 import { usePrefs } from '../i18n';
 import { defaultBundleTarFileName } from '../utils';
-import { CheckIcon, CloseIcon, FolderIcon } from './Icons';
+import { CheckIcon, FolderIcon } from './Icons';
+import ModalShell from './ModalShell';
 
 interface Props {
   projectName: string;
@@ -62,14 +63,6 @@ export default function ProjectDownloadModal({ projectName, services, initialOut
     void loadPlatforms();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !submitting) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, submitting]);
 
   const retryItem = async (idx: number) => {
     const target = items[idx];
@@ -183,13 +176,37 @@ export default function ProjectDownloadModal({ projectName, services, initialOut
   const totalSelected = items.reduce((acc, it) => acc + it.selected.length, 0);
 
   return (
-    <div className="th-modal-mask" onClick={() => !submitting && onClose()}>
-      <div className="th-modal th-newtask-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="th-modal-header">
-          <div className="th-modal-title">{t('proj.dl.title')} - {projectName}</div>
-          <button type="button" className="th-modal-close" onClick={onClose} disabled={submitting}><CloseIcon size={16} /></button>
-        </div>
-
+    <ModalShell
+      size="xl"
+      title={`${t('proj.dl.title')} - ${projectName}`}
+      onClose={onClose}
+      closeDisabled={submitting}
+      bodyClassName="th-step-body"
+      footerClassName="th-modal-footer-between"
+      footer={(close) => (
+        <>
+          <div className="th-newtask-actions">
+            <button type="button" className="th-btn th-btn-ghost" onClick={close} disabled={submitting}>{t('btn.cancel')}</button>
+            {step === 2 && (
+              <button type="button" className="th-btn th-btn-ghost" onClick={() => { setError(''); setStep(1); }} disabled={submitting}>
+                {t('newtask.back')}
+              </button>
+            )}
+          </div>
+          <div className="th-newtask-actions">
+            {step === 1 ? (
+              <button type="button" className="th-btn th-btn-primary" onClick={goStep2} disabled={loading}>
+                {t('newtask.next')}
+              </button>
+            ) : (
+              <button type="button" className="th-btn th-btn-primary" onClick={() => void submit()} disabled={submitting}>
+                {submitting ? t('proj.dl.creating') : t('proj.dl.start')}
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      headerBottom={
         <div className="th-steps">
           {[t('proj.dl.step1'), t('proj.dl.step2')].map((title, idx) => {
             const s = (idx + 1) as Step;
@@ -205,11 +222,11 @@ export default function ProjectDownloadModal({ projectName, services, initialOut
             );
           })}
         </div>
-
-        <div className="th-modal-body th-step-body">
+      }
+    >
           {step === 1 && (
             <div className="th-step-panel">
-              <div className="th-step-hint" style={{ marginBottom: 8 }}>
+              <div className="th-step-hint">
                 {t('proj.dl.selectedSvcs', { count: services.length, imgs: uniqueImages.length })}
               </div>
               {loading ? (
@@ -289,7 +306,7 @@ export default function ProjectDownloadModal({ projectName, services, initialOut
                     <span className="th-dir-folder"><FolderIcon size={17} /></span>
                     <span>{outputDir}</span>
                   </div>
-                  <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+                  <div className="th-inline-actions">
                     {mode === 'bundle' && (
                       <button type="button" className="th-btn th-btn-ghost" onClick={chooseFile}>{t('newtask.chooseLocalFile')}</button>
                     )}
@@ -314,30 +331,6 @@ export default function ProjectDownloadModal({ projectName, services, initialOut
           )}
 
           {error && <div className="th-alert-error"><div className="th-alert-error-msg">{error}</div></div>}
-        </div>
-
-        <div className="th-modal-footer th-modal-footer-between">
-          <div className="th-newtask-actions">
-            <button type="button" className="th-btn th-btn-ghost" onClick={onClose} disabled={submitting}>{t('btn.cancel')}</button>
-            {step === 2 && (
-              <button type="button" className="th-btn th-btn-ghost" onClick={() => { setError(''); setStep(1); }} disabled={submitting}>
-                {t('newtask.back')}
-              </button>
-            )}
-          </div>
-          <div className="th-newtask-actions">
-            {step === 1 ? (
-              <button type="button" className="th-btn th-btn-primary th-btn-lg" onClick={goStep2} disabled={loading}>
-                {t('newtask.next')}
-              </button>
-            ) : (
-              <button type="button" className="th-btn th-btn-primary th-btn-lg" onClick={() => void submit()} disabled={submitting}>
-                {submitting ? t('proj.dl.creating') : t('proj.dl.start')}
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 }
