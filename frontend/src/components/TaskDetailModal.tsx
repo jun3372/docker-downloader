@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { LayerInfo, TaskInfo } from '../api';
 import { usePrefs } from '../i18n';
-import { formatBytes, formatDateTime, formatSpeed, statusKey } from '../utils';
+import { formatBytes, formatDateTime, formatSpeed, isActiveStatus, statusKey } from '../utils';
 import { CloseIcon, CopyIcon } from './Icons';
+import { DRAWER_EXIT_MS, useDelayedClose, useOverlayStack } from './ModalShell';
 
 type DetailTab = 'detail' | 'layers';
 
@@ -72,13 +73,8 @@ export default function TaskDetailModal({ task, onCopy, onClose }: Props) {
   const [tab, setTab] = useState<DetailTab>('detail');
   const [layerFilter, setLayerFilter] = useState<string>('');
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const { closing, requestClose } = useDelayedClose(onClose, DRAWER_EXIT_MS);
+  useOverlayStack(requestClose);
 
   const total = task.totalBytes > 0 ? formatBytes(task.totalBytes) : t('task.calculating');
   const downloaded = formatBytes(task.downloadedBytes);
@@ -91,11 +87,14 @@ export default function TaskDetailModal({ task, onCopy, onClose }: Props) {
     : layersAll;
 
   return (
-    <div className="th-drawer-mask" onClick={onClose}>
-      <div className={`th-detail-drawer ${tab === 'layers' ? 'th-detail-drawer-wide' : ''}`} onClick={(e) => e.stopPropagation()}>
+    <div
+      className={`th-drawer-mask${closing ? ' is-closing' : ''}`}
+      onMouseDown={(e) => { if (e.target === e.currentTarget) requestClose(); }}
+    >
+      <div className={`th-detail-drawer ${tab === 'layers' ? 'th-detail-drawer-wide' : ''}${closing ? ' is-closing' : ''}`}>
         <div className="th-drawer-header">
           <div className="th-drawer-title">{t('detail.title')}</div>
-          <button type="button" className="th-modal-close" onClick={onClose} title={t('btn.cancel')}>
+          <button type="button" className="th-modal-close" onClick={requestClose} title={t('btn.cancel')}>
             <CloseIcon size={16} />
           </button>
         </div>
@@ -131,7 +130,7 @@ export default function TaskDetailModal({ task, onCopy, onClose }: Props) {
                 {task.statusText && <div className="th-detail-overview-sub">{task.statusText}</div>}
                 <div className="th-detail-overview-bar">
                   <div className="th-progress-line">
-                    <div className={`th-progress-fill ${barClass}`} style={{ width: `${Math.min(100, Math.max(0, task.progress))}%` }} />
+                    <div className={`th-progress-fill ${barClass}${isActiveStatus(task.status) ? ' th-progress-active' : ''}`} style={{ width: `${Math.min(100, Math.max(0, task.progress))}%` }} />
                   </div>
                 </div>
                 <div className="th-detail-overview-meta mono">
@@ -294,7 +293,7 @@ export default function TaskDetailModal({ task, onCopy, onClose }: Props) {
         </div>
 
         <div className="th-drawer-footer">
-          <button type="button" className="th-btn th-btn-primary" onClick={onClose}>
+          <button type="button" className="th-btn th-btn-primary" onClick={requestClose}>
             {t('btn.confirm')}
           </button>
         </div>

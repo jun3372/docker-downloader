@@ -2,12 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type Project, type Service } from '../api';
 import { usePrefs } from '../i18n';
 import { formatDateTime } from '../utils';
+import { useReplayAnimation } from '../hooks';
 import ImportComposeModal from './ImportComposeModal';
 import ExportComposeModal from './ExportComposeModal';
 import ProjectDownloadModal from './ProjectDownloadModal';
 import ProjectFormModal from './ProjectFormModal';
 import ServiceFormModal from './ServiceFormModal';
-import WindowControls, { needsCustomWindowControls } from './WindowControls';
+import ModalShell from './ModalShell';
 import {
   BackIcon,
   CloseIcon,
@@ -34,6 +35,7 @@ export default function ProjectsView({ initialOutputDir, onToast, onCreatedTasks
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
   const checkAllRef = useRef<HTMLInputElement | null>(null);
+  const pageAnimRef = useReplayAnimation<HTMLDivElement>([activeProjectId]);
 
   const [showProjectForm, setShowProjectForm] = useState(false);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
@@ -168,21 +170,18 @@ export default function ProjectsView({ initialOutputDir, onToast, onCreatedTasks
   );
 
   const headerRow = (
-    <div className="th-tabs-row">
+    <div className="th-proj-tophead">
       <div className="th-proj-breadcrumb">
         {activeProjectId ? (
           <>
-            <button type="button" className="th-pill-btn" onClick={backToList}>
+            <button type="button" className="th-btn th-btn-ghost th-btn-sm" onClick={backToList}>
               <BackIcon size={14} />{t('proj.backList')}
             </button>
             <span className="th-proj-crumb-title">{detail?.name || t('proj.title')}</span>
           </>
         ) : (
-          <span className="th-proj-crumb-title"><LayersIcon size={20} />{t('proj.title')}</span>
+          <span className="th-proj-crumb-title">{t('proj.title')}</span>
         )}
-      </div>
-      <div className="th-tabs-right">
-        {needsCustomWindowControls() && <WindowControls />}
       </div>
     </div>
   );
@@ -191,10 +190,9 @@ export default function ProjectsView({ initialOutputDir, onToast, onCreatedTasks
     <>
       {headerRow}
       {activeProjectId ? (
-        <div className="th-proj-page" onContextMenu={(e) => e.preventDefault()}>
+        <div ref={pageAnimRef} className="th-proj-page" onContextMenu={(e) => e.preventDefault()}>
           <div className="th-proj-detail-head">
             <div className="th-proj-detail-info">
-              <div className="th-proj-detail-name">{detail?.name}</div>
               {detail?.description && <div className="th-proj-detail-desc">{detail.description}</div>}
             </div>
             <div className="th-proj-detail-actions">
@@ -213,7 +211,7 @@ export default function ProjectsView({ initialOutputDir, onToast, onCreatedTasks
             </div>
           </div>
 
-          <div className="th-action-row" style={{ marginTop: 0 }}>
+          <div className="th-action-row">
             <div className="th-proj-select-info">
               <input ref={checkAllRef} type="checkbox" checked={allChecked} disabled={services.length === 0} onChange={toggleCheckAll} />
               <span>{t('proj.selectedInfo', { selected: selectedServices.length, total: services.length })}</span>
@@ -224,8 +222,8 @@ export default function ProjectsView({ initialOutputDir, onToast, onCreatedTasks
                 <button type="button" className="th-link-btn" onClick={() => setCheckedIds([])}>{t('proj.clearSelection')}</button>
               )}
             </div>
-            <div className="th-pill-group">
-              <button type="button" className="th-pill-btn" onClick={() => { setEditingService(null); setShowServiceForm(true); }}>
+            <div className="th-btn-group">
+              <button type="button" className="th-btn th-btn-soft" onClick={() => { setEditingService(null); setShowServiceForm(true); }}>
                 ＋ {t('proj.addService')}
               </button>
               <button
@@ -249,9 +247,9 @@ export default function ProjectsView({ initialOutputDir, onToast, onCreatedTasks
 
           <div className="th-proj-svc-wrap">
             {loadingDetail && services.length === 0 ? (
-              <div className="th-step-hint" style={{ padding: 24 }}>{t('newtask.querying')}</div>
+              <div className="th-step-hint th-pad-24">{t('newtask.querying')}</div>
             ) : services.length === 0 ? (
-              <div className="th-empty">
+              <div className="th-empty th-proj-svc-empty">
                 <div className="th-empty-icon"><LayersIcon size={40} /></div>
                 <div className="th-empty-sub">{t('proj.svcEmpty')}</div>
                 <button type="button" className="th-btn th-btn-primary th-empty-btn" onClick={() => { setEditingService(null); setShowServiceForm(true); }}>
@@ -262,11 +260,11 @@ export default function ProjectsView({ initialOutputDir, onToast, onCreatedTasks
               <table className="th-proj-table">
                 <thead>
                   <tr>
-                    <th style={{ width: 40 }}></th>
-                    <th style={{ width: '18%' }}>{t('proj.svcNameCol')}</th>
+                    <th></th>
+                    <th>{t('proj.svcNameCol')}</th>
                     <th>{t('proj.imageCol')}</th>
-                    <th style={{ width: 170 }}>{t('proj.extraCol')}</th>
-                    <th style={{ width: 96 }}>{t('proj.actionsCol')}</th>
+                    <th>{t('proj.extraCol')}</th>
+                    <th>{t('proj.actionsCol')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -289,7 +287,7 @@ export default function ProjectsView({ initialOutputDir, onToast, onCreatedTasks
                           )}
                         </td>
                         <td onClick={(e) => e.stopPropagation()}>
-                          <div style={{ display: 'flex', gap: 6 }}>
+                          <div className="th-inline-actions th-inline-actions-sm">
                             <button type="button" className="th-icon-btn" title={t('proj.svcEditTitle')} onClick={() => { setEditingService(s); setShowServiceForm(true); }}>
                               <EditIcon size={14} />
                             </button>
@@ -307,35 +305,44 @@ export default function ProjectsView({ initialOutputDir, onToast, onCreatedTasks
           </div>
         </div>
       ) : (
-        <div className="th-proj-page" onContextMenu={(e) => e.preventDefault()}>
-          <div className="th-action-row" style={{ marginTop: 0 }}>
-            <div className="th-search-wrap th-proj-search" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div ref={pageAnimRef} className="th-proj-page" onContextMenu={(e) => e.preventDefault()}>
+          <div className="th-action-row">
+            <div className="th-search-box th-proj-search-box">
               <SearchIcon size={15} />
               <input
-                className="th-search-input"
-                style={{ opacity: 1, width: 240 }}
                 value={keyword}
                 placeholder={t('proj.searchPlaceholder')}
                 onChange={(e) => setKeyword(e.target.value)}
               />
+              {keyword && (
+                <button
+                  type="button"
+                  className="th-search-clear"
+                  title={t('action.clearSearch')}
+                  aria-label={t('action.clearSearch')}
+                  onClick={() => setKeyword('')}
+                >
+                  <CloseIcon size={12} />
+                </button>
+              )}
             </div>
-            <div className="th-pill-group">
+            <div className="th-btn-group">
               <button type="button" className="th-btn th-btn-ghost" onClick={() => setShowImportNew(true)}>{t('proj.importNew')}</button>
-              <button type="button" className="th-btn th-btn-primary" onClick={() => { setEditingProject(null); setShowProjectForm(true); }}>
+              <button type="button" className="th-btn th-btn-soft" onClick={() => { setEditingProject(null); setShowProjectForm(true); }}>
                 ＋ {t('proj.new')}
               </button>
             </div>
           </div>
 
           {loadingList ? (
-            <div className="th-step-hint" style={{ padding: 24 }}>{t('newtask.querying')}</div>
+            <div className="th-step-hint th-pad-24">{t('newtask.querying')}</div>
           ) : filteredProjects.length === 0 ? (
             <div className="th-empty">
               <div className="th-empty-icon"><LayersIcon size={40} /></div>
               <div className="th-empty-title">{t('proj.emptyTitle')}</div>
               <div className="th-empty-sub">{keyword ? '' : t('proj.emptySub')}</div>
               {!keyword && (
-                <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
+                <div className="th-empty-actions">
                   <button type="button" className="th-btn th-btn-ghost" onClick={() => setShowImportNew(true)}>{t('proj.importNew')}</button>
                   <button type="button" className="th-btn th-btn-primary" onClick={() => { setEditingProject(null); setShowProjectForm(true); }}>
                     ＋ {t('proj.new')}
@@ -349,15 +356,15 @@ export default function ProjectsView({ initialOutputDir, onToast, onCreatedTasks
                 <div className="th-proj-card" key={p.id} onClick={() => openProject(p.id)}>
                   <div className="th-proj-card-head">
                     <div className="th-proj-card-icon"><LayersIcon size={20} /></div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="th-flex-min">
                       <div className="th-proj-card-name" title={p.name}>{p.name}</div>
                       <div className="th-proj-card-meta">{t('proj.serviceCount', { count: p.serviceCount })} · {formatDateTime(p.updatedAt)}</div>
                     </div>
                   </div>
                   <div className="th-proj-card-desc" title={p.description}>{p.description || '-'}</div>
                   <div className="th-proj-card-foot" onClick={(e) => e.stopPropagation()}>
-                    <button type="button" className="th-btn th-btn-primary th-btn-sm" onClick={() => openProject(p.id)}>{t('proj.enter')}</button>
-                    <div style={{ display: 'flex', gap: 4 }}>
+                    <button type="button" className="th-btn th-btn-ghost th-btn-sm" onClick={() => openProject(p.id)}>{t('proj.enter')}</button>
+                    <div className="th-inline-actions th-inline-actions-sm">
                       <button type="button" className="th-icon-btn" title={t('proj.export')} onClick={() => setExportTarget({ id: p.id, name: p.name })}>
                         <DownloadTrayIcon size={14} />
                       </button>
@@ -447,31 +454,33 @@ export default function ProjectsView({ initialOutputDir, onToast, onCreatedTasks
       )}
 
       {(confirmDeleteProject || confirmDeleteService) && (
-        <div className="th-modal-mask" onClick={() => !deleting && (setConfirmDeleteProject(null), setConfirmDeleteService(null))}>
-          <div className="th-modal th-confirm-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="th-modal-header">
-              <div className="th-modal-title">
-                {confirmDeleteProject
-                  ? t('proj.deleteConfirmTitle', { name: confirmDeleteProject.name })
-                  : t('proj.deleteServiceConfirmTitle', { name: confirmDeleteService?.name ?? '' })}
-              </div>
-              <button type="button" className="th-modal-close" disabled={deleting} onClick={() => { setConfirmDeleteProject(null); setConfirmDeleteService(null); }}>
-                <CloseIcon size={16} />
-              </button>
-            </div>
-            <div className="th-modal-body">
-              <p className="th-confirm-desc">{confirmDeleteProject ? t('proj.deleteConfirmTip') : t('proj.deleteServiceConfirmTip')}</p>
-            </div>
-            <div className="th-modal-footer">
-              <button type="button" className="th-btn th-btn-ghost" disabled={deleting} onClick={() => { setConfirmDeleteProject(null); setConfirmDeleteService(null); }}>
+        <ModalShell
+          size="sm"
+          title={
+            confirmDeleteProject
+              ? t('proj.deleteConfirmTitle', { name: confirmDeleteProject.name })
+              : t('proj.deleteServiceConfirmTitle', { name: confirmDeleteService?.name ?? '' })
+          }
+          onClose={() => { setConfirmDeleteProject(null); setConfirmDeleteService(null); }}
+          closeDisabled={deleting}
+          footer={(close) => (
+            <>
+              <button type="button" className="th-btn th-btn-ghost" disabled={deleting} onClick={close}>
                 {t('btn.cancel')}
               </button>
-              <button type="button" className="th-btn th-btn-primary" disabled={deleting} onClick={() => void (confirmDeleteProject ? doDeleteProject() : doDeleteService())}>
+              <button
+                type="button"
+                className="th-btn th-btn-danger"
+                disabled={deleting}
+                onClick={() => void (confirmDeleteProject ? doDeleteProject() : doDeleteService())}
+              >
                 {t('btn.confirm')}
               </button>
-            </div>
-          </div>
-        </div>
+            </>
+          )}
+        >
+          <p className="th-confirm-desc">{confirmDeleteProject ? t('proj.deleteConfirmTip') : t('proj.deleteServiceConfirmTip')}</p>
+        </ModalShell>
       )}
     </>
   );

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, onProgress, type Settings, type Snapshot, type TaskInfo } from './api';
-import { LOCALES, usePrefs } from './i18n';
+import { usePrefs } from './i18n';
+import { useReplayAnimation } from './hooks';
+import ModalShell from './components/ModalShell';
 import SettingsModal, { type SettingsTab } from './components/SettingsModal';
 import NewTaskModal from './components/NewTaskModal';
 import ProjectsView from './components/ProjectsView';
@@ -10,10 +12,10 @@ import WindowControls, { needsCustomWindowControls } from './components/WindowCo
 import {
   baseName,
   copyText,
-  formatBytes,
   formatBytesCompact,
   formatDateTime,
-  formatSpeed,
+  formatDuration,
+  formatSpeedParts,
   getCreateSwitchPref,
   isActiveStatus,
   isDownloadingCategory,
@@ -43,8 +45,8 @@ interface ConfirmState {
 const FILTER_OPTIONS: FilterStatus[] = ['all', 'active', 'paused', 'error', 'completed', 'canceled'];
 
 import {
+  ArrowDownIcon,
   BroomIcon,
-  CheckCircleIcon,
   CheckIcon,
   CloseIcon,
   DownloadTrayIcon,
@@ -52,30 +54,32 @@ import {
   FilterIcon,
   FolderIcon,
   GearIcon,
-  HistoryIcon,
-  LangIcon,
+  InfoIcon,
   LayersIcon,
-  MoonIcon,
-  PauseIcon,
-  PlayIcon,
+  MoreIcon,
+  PauseLinesIcon,
   SearchIcon,
   SortIcon,
-  SunIcon,
+  TarFileIcon,
   TrashIcon,
   UndoIcon,
   WhaleLogo,
 } from './components/Icons';
 
+function canResumeStatus(st: string): boolean {
+  return st === 'paused' || st === 'error' || st === 'canceled';
+}
+
 export default function App() {
-  const { t, locale, setLocale, setTheme, resolvedTheme } = usePrefs();
+  const { t } = usePrefs();
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [tasks, setTasks] = useState<TaskInfo[]>([]);
   const [category, setCategory] = useState<Category>('downloading');
   const [view, setView] = useState<'downloads' | 'projects'>('downloads');
   const [filterStatus, setFilterStatus] = useState<FilterStatus>('all');
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [keyword, setKeyword] = useState('');
-  const [searchOpen, setSearchOpen] = useState(false);
   const [sortDesc, setSortDesc] = useState<boolean>(() => {
     try { return localStorage.getItem('app.sortDesc') !== 'false'; } catch { return true; }
   });
@@ -84,7 +88,6 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
   const [showNewTask, setShowNewTask] = useState(false);
-  const [showLangMenu, setShowLangMenu] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [ctxMenu, setCtxMenu] = useState<ContextMenuState | null>(null);
@@ -94,6 +97,8 @@ export default function App() {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const renameDoneRef = useRef<string | null>(null);
+  const viewAnimRef = useReplayAnimation<HTMLDivElement>([view]);
+  const listAnimRef = useReplayAnimation<HTMLDivElement>([category]);
 
   const pushToast = useCallback((text: string, kind: 'info' | 'error' = 'info') => {
     const id = Date.now() + Math.random();
@@ -153,11 +158,25 @@ export default function App() {
     try { localStorage.setItem('app.sortDesc', next ? 'true' : 'false'); } catch { /* ignore */ }
   };
 
+  const closeMenus = () => {
+    setFilterMenuOpen(false);
+    setMoreMenuOpen(false);
+  };
+
   const switchCategory = (next: Category) => {
     setView('downloads');
     setCategory(next);
     setFilterStatus('all');
     setFilterMenuOpen(false);
+    setMoreMenuOpen(false);
+    setSelectedIds([]);
+    setCtxMenu(null);
+    setRenamingId(null);
+  };
+
+  const openProjects = () => {
+    closeMenus();
+    setView('projects');
     setSelectedIds([]);
     setCtxMenu(null);
     setRenamingId(null);
@@ -223,6 +242,56 @@ export default function App() {
   const totalSpeed = snap?.totalSpeedBps ?? nonTrashTasks.reduce((acc, x) => acc + (x.speedBps || 0), 0);
   const activeWorkers = snap?.activeWorkers ?? 0;
   const maxWorkers = snap?.maxWorkers ?? settings?.workerPoolSize ?? 8;
+  const speedParts = formatSpeedParts(totalSpeed);
+  const globalRunningCount = useMemo(() => nonTrashTasks.filter((x) => isActiveStatus(x.status)).length, [nonTrashTasks]);
+  const globalPausedCount = useMemo(() => nonTrashTasks.filter((x) => x.status === 'paused').length, [nonTrashTasks]);
+  const globalResumableCount = useMemo(() => nonTrashTasks.filter((x) => canResumeStatus(x.status)).length, [nonTrashTasks]);
+
+  const selectedViewTasks = useMemo(
+    () => filteredTasks.filter((x) => selectedSet.has(x.id)),
+    [filteredTasks, selectedSet],
+  );
+  const hasSelection = selectedViewTasks.length > 0;
+
+  const selectedRunningIds = useMemo(
+    () => selectedViewTasks.filter((x) => isActiveStatus(x.status)).map((x) => x.id),
+    [selectedViewTasks],
+  );
+  const selectedResumable = useMemo(
+    () => selectedViewTasks.filter((x) => canResumeStatus(x.status)),
+    [selectedViewTasks],
+  );
+
+  const handleBatchPause = async () => {
+    if (hasSelection) {
+      if (selectedRunningIds.length === 0) return;
+      await handleAction(() => Promise.all(selectedRunningIds.map((id) => api.pauseTask(id))));
+    } else {
+      await handleAction(api.pauseAll);
+    }
+  };
+
+  const handleBatchStart = async () => {
+    if (hasSelection) {
+      if (selectedResumable.length === 0) return;
+      await handleAction(() =>
+        Promise.all(
+          selectedResumable.map((x) =>
+            x.status === 'paused' ? api.resumeTask(x.id) : api.retryTask(x.id),
+          ),
+        ),
+      );
+    } else {
+      await handleAction(api.resumeAll);
+    }
+  };
+
+  const handleOpenSelectedFile = async () => {
+    const target = selectedViewTasks.length === 1 ? selectedViewTasks[0] : null;
+    if (target && target.status === 'completed') {
+      await handleAction(() => api.openFile(target.filePath));
+    }
+  };
 
   const handleCopy = async (text: string) => {
     try {
@@ -340,6 +409,7 @@ export default function App() {
   const handleRowClick = (e: React.MouseEvent, id: string) => {
     if ((e.target as HTMLElement).closest('button, input')) return;
     setFilterMenuOpen(false);
+    setMoreMenuOpen(false);
     if (e.metaKey || e.ctrlKey) {
       setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
     } else {
@@ -354,6 +424,7 @@ export default function App() {
       setSelectedIds([x.id]);
     }
     setFilterMenuOpen(false);
+    setMoreMenuOpen(false);
     setCtxMenu({ taskId: x.id, x: e.clientX, y: e.clientY });
   };
 
@@ -406,335 +477,704 @@ export default function App() {
   };
 
   const detailTask = detailTaskId ? tasks.find((x) => x.id === detailTaskId) ?? null : null;
+  const revealLabel = snap?.hostOS && snap.hostOS !== 'darwin' ? t('ctx.openDir') : t('ctx.revealFinder');
+  const canShowFilterSort = category !== 'trash';
+
+  const renderSummary = () => {
+    if (hasSelection) {
+      return (
+        <div className="th-action-summary">
+          <span className="th-summary-selected">{t('selected.count', { count: selectedViewTasks.length })}</span>
+          <button type="button" className="th-link-btn" onClick={() => setSelectedIds([])}>
+            {t('proj.clearSelection')}
+          </button>
+        </div>
+      );
+    }
+    if (category === 'downloading' || category === 'history') {
+      if (totalSpeed > 0 || globalRunningCount > 0) {
+        return (
+          <div className="th-action-summary">
+            <div className="th-speed-big">
+              <span className="th-speed-num">{speedParts.value}</span>
+              <span className="th-speed-unit">{speedParts.unit}</span>
+            </div>
+            {globalRunningCount > 0 && (
+              <span className="th-summary-hint">{t('statusbar.activeHint', { count: globalRunningCount })}</span>
+            )}
+          </div>
+        );
+      }
+      if (globalPausedCount > 0) {
+        return (
+          <div className="th-action-summary">
+            <span className="th-summary-paused">{t('status.paused')}</span>
+          </div>
+        );
+      }
+      return (
+        <div className="th-action-summary">
+          <span className="th-summary-hint">{t('statusbar.emptyHint')}</span>
+        </div>
+      );
+    }
+    return (
+      <div className="th-action-summary">
+        <span className="th-summary-hint">
+          {category === 'completed'
+            ? `${t('tab.completed')} · ${completedCount}`
+            : `${t('tab.trash')} · ${trashCount}`}
+        </span>
+      </div>
+    );
+  };
 
   return (
-    <div className="th-app">
+    <div className={`th-app ${needsCustomWindowControls() ? 'th-frameless' : ''}`}>
       <aside className="th-sidebar">
-        <div className="th-brand">
-          <div className="th-brand-logo"><WhaleLogo size={64} /></div>
+        <div className="th-brand" title={t('app.name')}>
+          <WhaleLogo size={46} />
         </div>
 
         <nav className="th-nav">
-          <button className={`th-nav-item ${view === 'downloads' && category === 'downloading' ? 'active' : ''}`} onClick={() => switchCategory('downloading')}>
-            <span className="th-nav-left"><DownloadTrayIcon />{t('nav.download')}</span>
-            <span className="th-badge">{downloadingCount}</span>
+          <button
+            type="button"
+            className={`th-nav-item ${view === 'downloads' ? 'active' : ''}`}
+            onClick={() => switchCategory('downloading')}
+          >
+            <span className="th-nav-left">
+              {view === 'downloads' ? (
+                <span className="th-nav-icon-circle"><DownloadTrayIcon size={14} /></span>
+              ) : (
+                <DownloadTrayIcon size={19} />
+              )}
+              {t('nav.download')}
+            </span>
+            {downloadingCount > 0 && <span className="th-badge">{downloadingCount}</span>}
           </button>
-          <button className={`th-nav-item ${view === 'downloads' && category === 'completed' ? 'active' : ''}`} onClick={() => switchCategory('completed')}>
-            <span className="th-nav-left"><CheckCircleIcon />{t('nav.completed')}</span>
-          </button>
-          <button className={`th-nav-item ${view === 'downloads' && category === 'history' ? 'active' : ''}`} onClick={() => switchCategory('history')}>
-            <span className="th-nav-left"><HistoryIcon />{t('tab.history')}</span>
-          </button>
-          <button className={`th-nav-item ${view === 'projects' ? 'active' : ''}`} onClick={() => setView('projects')}>
-            <span className="th-nav-left"><LayersIcon />{t('nav.projects')}</span>
+          <button
+            type="button"
+            className={`th-nav-item ${view === 'projects' ? 'active' : ''}`}
+            onClick={openProjects}
+          >
+            <span className="th-nav-left"><LayersIcon size={19} />{t('nav.projects')}</span>
           </button>
         </nav>
 
         <div className="th-side-bottom">
-          <button className="th-side-circle" title={t('tip.lang')} onClick={() => setShowLangMenu((v) => !v)}>
-            <LangIcon />
-          </button>
           <button
-            className="th-side-circle"
-            title={t('tip.theme')}
-            onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+            type="button"
+            className={`th-side-trash ${view === 'downloads' && category === 'trash' ? 'active' : ''}`}
+            onClick={() => switchCategory('trash')}
           >
-            {resolvedTheme === 'dark' ? <SunIcon /> : <MoonIcon />}
-          </button>
-          <button className="th-side-circle" title={t('tip.settings')} onClick={() => openSettings('general')}>
-            <GearIcon />
+            <TrashIcon size={16} />
+            <span>{t('tab.trash')}</span>
+            {trashCount > 0 && <span className="th-side-trash-count">{trashCount}</span>}
           </button>
         </div>
-
-        {showLangMenu && (
-          <>
-            <div style={{ position: 'fixed', inset: 0, zIndex: 50 }} onClick={() => setShowLangMenu(false)} />
-            <div className="th-lang-pop" style={{ zIndex: 51 }}>
-              {LOCALES.map((l) => (
-                <button
-                  key={l.value}
-                  type="button"
-                  className={`th-lang-opt ${locale === l.value ? 'active' : ''}`}
-                  onClick={() => { setLocale(l.value); setShowLangMenu(false); }}
-                >
-                  <span>{l.label}</span>
-                  {locale === l.value && <CheckIcon size={14} />}
-                </button>
-              ))}
-            </div>
-          </>
-        )}
       </aside>
 
-      <div className="th-main">
-        {view === 'downloads' ? (
-          <>
-          <div className="th-tabs-row">
-            <div className="th-tabs">
-              <button className={`th-tab ${category === 'downloading' ? 'active' : ''}`} onClick={() => switchCategory('downloading')}>
-                {t('tab.downloading')}<span className="th-tab-count">{downloadingCount}</span>
-              </button>
-              <button className={`th-tab ${category === 'completed' ? 'active' : ''}`} onClick={() => switchCategory('completed')}>
-                {t('tab.completed')}<span className="th-tab-count">{completedCount}</span>
-              </button>
-              <button className={`th-tab ${category === 'trash' ? 'active' : ''}`} onClick={() => switchCategory('trash')}>
-                {t('tab.trash')}
-              </button>
-              <button className={`th-tab ${category === 'history' ? 'active' : ''}`} onClick={() => switchCategory('history')}>
-                {t('tab.history')}
-              </button>
-            </div>
-            <div className="th-tabs-right">
-              <div className="th-search-wrap">
-                {searchOpen && (
+      <div className="th-workspace">
+        <header className="th-topbar">
+          <div className="th-topbar-left">
+            {view === 'downloads' && (
+              <>
+                <div className="th-search-box th-top-search">
+                  <SearchIcon size={15} />
                   <input
-                    className="th-search-input"
                     value={keyword}
-                    autoFocus
                     onChange={(e) => setKeyword(e.target.value)}
-                    onBlur={() => { if (!keyword) setSearchOpen(false); }}
                     placeholder={t('action.searchPlaceholder')}
                   />
-                )}
-              </div>
-              <button className="th-circle-ring" title={t('action.searchPlaceholder')} onClick={() => setSearchOpen((v) => !v)}>
-                <SearchIcon />
-              </button>
-              <button className="th-circle-add" title={t('newtask.title')} onClick={() => setShowNewTask(true)}>+</button>
-              {needsCustomWindowControls() && <WindowControls />}
-            </div>
+                  {keyword && (
+                    <button
+                      type="button"
+                      className="th-search-clear"
+                      title={t('action.clearSearch')}
+                      aria-label={t('action.clearSearch')}
+                      onClick={() => setKeyword('')}
+                    >
+                      <CloseIcon size={12} />
+                    </button>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="th-new-soft-btn"
+                  title={t('newtask.title')}
+                  onClick={() => setShowNewTask(true)}
+                >
+                  <span className="th-new-plus">+</span>
+                  {t('action.newShort')}
+                </button>
+              </>
+            )}
           </div>
 
-          <div className="th-action-row">
-            <div className="th-group-title">
-              {validSelectedIds.length > 0 ? t('selected.count', { count: validSelectedIds.length }) : ''}
-            </div>
-            <div className="th-pill-group">
-              {category === 'downloading' && (
-                <>
-                  <button className="th-pill-btn" onClick={() => handleAction(api.resumeAll)}><PlayIcon />{t('action.allStart')}</button>
-                  <button className="th-pill-btn" onClick={() => handleAction(api.pauseAll)}><PauseIcon />{t('action.allPause')}</button>
-                </>
-              )}
-              {category !== 'trash' ? (
-                <>
-                  <div className="th-filter-wrap">
-                    <button
-                      className={`th-pill-btn ${filterStatus !== 'all' ? 'filter-active' : ''}`}
-                      onClick={() => setFilterMenuOpen((v) => !v)}
-                    >
-                      <FilterIcon />{t(`filter.${filterStatus}`)}
+          <div className="th-topbar-right">
+            <button
+              type="button"
+              className="th-top-tool-btn"
+              title={t('tip.settings')}
+              onClick={() => openSettings('general')}
+            >
+              <GearIcon size={20} />
+            </button>
+            {needsCustomWindowControls() && <WindowControls />}
+          </div>
+        </header>
+
+        <div className="th-main">
+          <div ref={viewAnimRef} className="th-view-body">
+          {view === 'downloads' ? (
+            <>
+              <div className="th-tabs-row">
+                <div className="th-tabs">
+                  <button
+                    type="button"
+                    className={`th-tab ${category === 'downloading' ? 'active' : ''}`}
+                    onClick={() => switchCategory('downloading')}
+                  >
+                    <span className="th-tab-label">{t('tab.downloading')}</span>
+                    <span className="th-tab-count">{downloadingCount}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`th-tab ${category === 'completed' ? 'active' : ''}`}
+                    onClick={() => switchCategory('completed')}
+                  >
+                    <span className="th-tab-label">{t('tab.completed')}</span>
+                    <span className="th-tab-count">{completedCount}</span>
+                  </button>
+                  {category === 'history' && (
+                    <button type="button" className="th-tab active" onClick={() => switchCategory('history')}>
+                      <span className="th-tab-label">{t('tab.history')}</span>
                     </button>
-                    {filterMenuOpen && (
+                  )}
+                  {category === 'trash' && (
+                    <button type="button" className="th-tab active" onClick={() => switchCategory('trash')}>
+                      <span className="th-tab-label">{t('tab.trash')}</span>
+                      {trashCount > 0 && <span className="th-tab-count">{trashCount}</span>}
+                    </button>
+                  )}
+                </div>
+
+                <div className="th-tabs-right">
+                  <button
+                    type="button"
+                    className="th-sq-btn"
+                    title={t('action.openOutputDir')}
+                    disabled={!outputDir}
+                    onClick={() => void handleAction(() => api.openFileLocation(outputDir))}
+                  >
+                    <FolderIcon size={17} />
+                  </button>
+                  <button
+                    type="button"
+                    className="th-sq-btn"
+                    title={t('action.clearInvalid')}
+                    onClick={() => void handleClearInvalid()}
+                  >
+                    <BroomIcon size={17} />
+                  </button>
+                  <div className="th-more-wrap">
+                    <button
+                      type="button"
+                      className={`th-sq-btn ${moreMenuOpen ? 'active' : ''}`}
+                      title={t('action.more')}
+                      onClick={() => { setFilterMenuOpen(false); setMoreMenuOpen((v) => !v); }}
+                    >
+                      <MoreIcon size={18} />
+                    </button>
+                    {moreMenuOpen && (
                       <>
-                        <div className="th-menu-backdrop" onClick={() => setFilterMenuOpen(false)} />
-                        <div className="th-filter-menu">
-                          {FILTER_OPTIONS.map((opt) => (
+                        <div className="th-menu-backdrop" onClick={() => setMoreMenuOpen(false)} />
+                        <div className="th-filter-menu th-more-menu">
+                          {category !== 'trash' && category !== 'completed' && (
                             <button
-                              key={opt}
                               type="button"
-                              className={`th-filter-opt ${filterStatus === opt ? 'active' : ''}`}
-                              onClick={() => { setFilterStatus(opt); setFilterMenuOpen(false); }}
+                              className="th-filter-opt"
+                              onClick={() => { setMoreMenuOpen(false); void handleAction(api.resumeAll); }}
                             >
-                              <span>{t(`filter.${opt}`)}</span>
-                              {filterStatus === opt && <CheckIcon size={13} />}
+                              <span>{t('action.allStart')}</span>
                             </button>
-                          ))}
+                          )}
+                          {(category === 'downloading' || category === 'history') && (
+                            <button
+                              type="button"
+                              className="th-filter-opt"
+                              onClick={() => { setMoreMenuOpen(false); void handleAction(api.pauseAll); }}
+                            >
+                              <span>{t('action.allPause')}</span>
+                            </button>
+                          )}
+                          <div className="th-context-sep" />
+                          <button
+                            type="button"
+                            className="th-filter-opt"
+                            onClick={() => { setMoreMenuOpen(false); setSelectedIds(filteredTasks.map((x) => x.id)); }}
+                          >
+                            <span>{t('ctx.selectAll')}</span>
+                          </button>
+                          {category === 'history' ? (
+                            <button
+                              type="button"
+                              className="th-filter-opt"
+                              onClick={() => switchCategory('downloading')}
+                            >
+                              <span>{t('tab.downloading')}</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="th-filter-opt"
+                              onClick={() => switchCategory('history')}
+                            >
+                              <span>{t('tab.history')}</span>
+                            </button>
+                          )}
+                          {category !== 'trash' && (
+                            <button
+                              type="button"
+                              className="th-filter-opt"
+                              onClick={() => { setMoreMenuOpen(false); toggleSort(); }}
+                            >
+                              <span>{t(sortDesc ? 'action.sortNewestFirst' : 'action.sortOldestFirst')}</span>
+                              <CheckIcon size={13} />
+                            </button>
+                          )}
+                          {category === 'completed' && (
+                            <>
+                              <div className="th-context-sep" />
+                              <button
+                                type="button"
+                                className="th-filter-opt"
+                                disabled={completedCount === 0}
+                                onClick={() => { setMoreMenuOpen(false); void handleAction(api.clearCompleted); }}
+                              >
+                                <span>{t('action.clearCompleted')}</span>
+                              </button>
+                            </>
+                          )}
+                          {category === 'trash' && (
+                            <>
+                              <div className="th-context-sep" />
+                              <button
+                                type="button"
+                                className="th-filter-opt danger"
+                                disabled={trashCount === 0}
+                                onClick={() => {
+                                  setMoreMenuOpen(false);
+                                  setDeleteFiles(false);
+                                  setConfirmState({ ids: [], action: 'clearTrash' });
+                                }}
+                              >
+                                <span>{t('action.clearTrash')}</span>
+                              </button>
+                            </>
+                          )}
                         </div>
                       </>
                     )}
                   </div>
-                  <button
-                    className="th-pill-btn"
-                    onClick={toggleSort}
-                    title={t(sortDesc ? 'action.sortNewestFirst' : 'action.sortOldestFirst')}
-                  >
-                    <SortIcon />{t('action.sortTime')}
-                  </button>
-                  <button className="th-pill-btn" onClick={() => void handleClearInvalid()}>
-                    <BroomIcon />{t('action.clearInvalid')}
-                  </button>
-                </>
-              ) : (
-                <button
-                  className="th-pill-btn"
-                  disabled={trashCount === 0}
-                  onClick={() => { setDeleteFiles(false); setConfirmState({ ids: [], action: 'clearTrash' }); }}
-                >
-                  <TrashIcon />{t('action.clearTrash')}
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div
-            className="th-table-wrap"
-            onContextMenu={(e) => e.preventDefault()}
-            onScroll={() => { if (ctxMenu) setCtxMenu(null); }}
-            onClick={(e) => {
-              if (!(e.target as HTMLElement).closest('.th-task-item')) setSelectedIds([]);
-            }}
-          >
-            <div className="th-table-head">
-              <div>{t('col.name')}</div>
-              <div>{t('col.size')}</div>
-              <div>{t('col.status')}</div>
-            </div>
-
-            {filteredTasks.length === 0 ? (
-              <div className="th-empty">
-                <div className="th-empty-icon"><WhaleLogo size={40} /></div>
-                <div className="th-empty-title">
-                  {category === 'trash' ? t('tab.trash') : nonTrashTasks.length === 0 ? t('empty.title') : t('empty.filteredTitle')}
                 </div>
-                {category !== 'trash' && <div className="th-empty-sub">{t('empty.sub')}</div>}
-                {category !== 'trash' && (
-                  <button className="th-btn th-btn-primary th-empty-btn" onClick={() => setShowNewTask(true)}>＋ {t('empty.createBtn')}</button>
-                )}
               </div>
-            ) : (
-              filteredTasks.map((x) => {
-                const running = isActiveStatus(x.status);
-                const canResume = x.status === 'paused' || x.status === 'error' || x.status === 'canceled';
-                const trashed = x.trashedAt > 0;
-                const plats = x.platforms ?? [];
-                const barClass = x.status === 'paused' ? 'paused' : '';
-                const fileName = baseName(x.filePath);
-                const subText = x.totalLayers > 0
-                  ? `(${t('task.layers', { count: x.totalLayers })}${plats.length > 1 ? ` · ${t('task.mergePlats', { count: plats.length })}` : ''})`
-                  : plats.length > 1
-                    ? `(${t('task.mergePlats', { count: plats.length })})`
-                    : t('task.savedFile');
-                return (
-                  <div
-                    className={`th-task-item ${selectedSet.has(x.id) ? 'selected' : ''}`}
-                    key={x.id}
-                    onClick={(e) => handleRowClick(e, x.id)}
-                    onContextMenu={(e) => handleRowContextMenu(e, x)}
-                  >
-                    <div className="th-task-row">
-                      <div className="th-name-cell" onDoubleClick={() => { if (x.status === 'completed') void handleAction(() => api.openFile(x.filePath)); }}>
-                        <div className="th-task-icon"><WhaleLogo size={25} /></div>
-                        <div className="th-task-text">
-                          <div className="th-task-title" title={x.refInput}>{x.displayName}</div>
-                          {renamingId === x.id ? (
-                            <input
-                              className="th-rename-input"
-                              value={renameValue}
-                              autoFocus
-                              onFocus={(e) => e.currentTarget.select()}
-                              onClick={(e) => e.stopPropagation()}
-                              onMouseDown={(e) => e.stopPropagation()}
-                              onChange={(e) => setRenameValue(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                  e.preventDefault();
-                                  commitRename(x);
-                                } else if (e.key === 'Escape') {
-                                  e.preventDefault();
-                                  cancelRename(x.id);
-                                }
-                              }}
-                              onBlur={() => commitRename(x)}
-                            />
-                          ) : (
-                            <div className="th-task-sub" title={`${x.filePath}\n${subText}`}>
-                              {fileName ? `${fileName}${plats.length > 0 ? ` · ${plats.join(', ')}` : ''}` : subText}
-                            </div>
-                          )}
-                        </div>
-                      </div>
 
-                      <div className="th-size-text" title={x.filePath}>
-                        {x.status === 'completed'
-                          ? formatBytesCompact(x.totalBytes || x.downloadedBytes)
-                          : `${formatBytes(x.downloadedBytes)} / ${x.totalBytes > 0 ? formatBytes(x.totalBytes) : t('task.calculating')}${x.totalBytes > 0 ? ` (${x.progress.toFixed(2)}%)` : ''}`}
-                      </div>
+              <div className="th-action-row">
+                {renderSummary()}
 
-                      <div className="th-status-cell">
-                        {x.status === 'completed' ? (
-                          <div className="th-status-inline">
-                            <span className="th-finish-time">{formatDateTime(x.finishedAt || x.createdAt)}</span>
-                            <span className="th-status-label st-completed">{t('status.completed')}</span>
-                          </div>
-                        ) : (
-                          <>
-                            <div className="th-progress-line">
-                              <div className={`th-progress-fill ${barClass}`} style={{ width: `${Math.min(100, Math.max(0, x.progress))}%` }} />
-                            </div>
-                            <div className={`th-status-label st-${x.status}`} title={x.statusText}>
-                              {t(statusKey(x.status))}{x.status === 'downloading' && x.speedBps > 0 ? ` · ${formatSpeed(x.speedBps)}` : ''}
-                            </div>
-                          </>
-                        )}
-                      </div>
+                <div className="th-action-right">
+                  <div className="th-action-buttons">
+                    {(category === 'downloading' || category === 'history') && (
+                      <>
+                        <button
+                          type="button"
+                          className="th-outline-btn"
+                          disabled={hasSelection ? selectedRunningIds.length === 0 : globalRunningCount === 0}
+                          title={hasSelection ? t('action.pause') : t('action.allPause')}
+                          onClick={() => void handleBatchPause()}
+                        >
+                          <PauseLinesIcon size={15} />{t('action.pause')}
+                        </button>
+                        <button
+                          type="button"
+                          className="th-outline-btn"
+                          disabled={hasSelection ? selectedResumable.length === 0 : (category === 'downloading' ? globalResumableCount === 0 : true)}
+                          title={hasSelection ? t('action.start') : t('action.allStart')}
+                          onClick={() => void handleBatchStart()}
+                        >
+                          <ArrowDownIcon size={15} />{t('action.start')}
+                        </button>
+                      </>
+                    )}
 
-                      <div className="th-row-actions" onClick={(e) => e.stopPropagation()}>
-                        {trashed ? (
-                          <>
-                            <button className="th-icon-btn" title={t('ctx.restore')} onClick={() => void handleRestore([x.id])}><UndoIcon /></button>
-                            <span className="th-row-sep" />
-                            <button
-                              className="th-icon-btn th-icon-danger"
-                              title={t('ctx.deleteForever')}
-                              onClick={() => { setDeleteFiles(false); setConfirmState({ ids: [x.id], action: 'delete' }); }}
-                            >
-                              <TrashIcon />
-                            </button>
-                          </>
-                        ) : x.status === 'completed' ? (
-                          <>
-                            <button className="th-icon-btn" title={t('ctx.openFile')} onClick={() => void handleAction(() => api.openFile(x.filePath))}><FileIcon /></button>
-                            <span className="th-row-sep" />
-                            <button className="th-icon-btn" title={t('ctx.revealFinder')} onClick={() => handleAction(() => api.openFileLocation(x.filePath))}><FolderIcon /></button>
-                            <span className="th-row-sep" />
-                            <button className="th-icon-btn th-icon-danger" title={t('ctx.moveToTrash')} onClick={() => void handleMoveToTrash([x.id])}><TrashIcon /></button>
-                          </>
-                        ) : (
-                          <>
-                            {running && (
-                              <button className="th-icon-btn" title={t('tip.pause')} onClick={() => handleAction(() => api.pauseTask(x.id))}><PauseIcon /></button>
-                            )}
-                            {canResume && (
-                              <button className="th-icon-btn" title={x.status === 'error' ? t('tip.retry') : t('tip.resume')} onClick={() => handleAction(() => api.retryTask(x.id))}><PlayIcon /></button>
-                            )}
-                            <span className="th-row-sep" />
-                            <button className="th-icon-btn th-icon-danger" title={t('ctx.moveToTrash')} onClick={() => void handleMoveToTrash([x.id])}><TrashIcon /></button>
-                          </>
-                        )}
-                      </div>
-                    </div>
+                    {category === 'completed' && (
+                      <button
+                        type="button"
+                        className="th-outline-btn"
+                        disabled={!(selectedViewTasks.length === 1 && selectedViewTasks[0].status === 'completed')}
+                        title={t('ctx.openFile')}
+                        onClick={() => void handleOpenSelectedFile()}
+                      >
+                        <FileIcon size={15} />{t('ctx.openFile')}
+                      </button>
+                    )}
 
-                    {x.error && (
-                      <div className="th-error-block">{t('task.failReason')}{x.error}</div>
+                    {category === 'trash' && (
+                      <>
+                        <button
+                          type="button"
+                          className="th-outline-btn"
+                          disabled={!hasSelection}
+                          title={t('ctx.restore')}
+                          onClick={() => void handleRestore(selectedViewTasks.map((x) => x.id))}
+                        >
+                          <UndoIcon size={15} />{t('action.restore')}
+                        </button>
+                        <button
+                          type="button"
+                          className="th-outline-btn th-outline-danger"
+                          disabled={trashCount === 0}
+                          title={t('action.clearTrash')}
+                          onClick={() => { setDeleteFiles(false); setConfirmState({ ids: [], action: 'clearTrash' }); }}
+                        >
+                          <TrashIcon size={15} />{t('action.clearTrash')}
+                        </button>
+                      </>
+                    )}
+
+                    {category !== 'trash' && (
+                      <button
+                        type="button"
+                        className="th-outline-btn"
+                        disabled={!hasSelection}
+                        title={t('ctx.moveToTrash')}
+                        onClick={() => void handleMoveToTrash(selectedViewTasks.map((x) => x.id))}
+                      >
+                        <TrashIcon size={15} />{t('action.delete')}
+                      </button>
                     )}
                   </div>
-                );
-              })
-            )}
-          </div>
-          </>
-        ) : (
-          <ProjectsView
-            initialOutputDir={(settings?.rememberLastDir !== false ? outputDir : settings?.defaultOutputDir) || ''}
-            onToast={pushToast}
-            onCreatedTasks={(count, dir) => {
-              if (dir && settings && settings.rememberLastDir !== false) setOutputDir(dir);
-              pushToast(t('proj.dl.createdToast', { count }));
-              if (getCreateSwitchPref()) switchCategory('downloading');
-            }}
-          />
-        )}
 
-        <footer className="th-statusbar">
-          <div className="th-status-left">
-            <span>{t('statusbar.speed')} <strong>{formatSpeed(totalSpeed)}</strong></span>
+                  {canShowFilterSort && (
+                    <div className="th-view-toggles">
+                      <div className="th-filter-wrap">
+                        <button
+                          type="button"
+                          className={`th-sq-btn ${filterStatus !== 'all' || filterMenuOpen ? 'active' : ''}`}
+                          title={t(`filter.${filterStatus}`)}
+                          onClick={() => { setMoreMenuOpen(false); setFilterMenuOpen((v) => !v); }}
+                        >
+                          <FilterIcon size={16} />
+                        </button>
+                        {filterMenuOpen && (
+                          <>
+                            <div className="th-menu-backdrop" onClick={() => setFilterMenuOpen(false)} />
+                            <div className="th-filter-menu">
+                              {FILTER_OPTIONS.map((opt) => (
+                                <button
+                                  key={opt}
+                                  type="button"
+                                  className={`th-filter-opt ${filterStatus === opt ? 'active' : ''}`}
+                                  onClick={() => { setFilterStatus(opt); setFilterMenuOpen(false); }}
+                                >
+                                  <span>{t(`filter.${opt}`)}</span>
+                                  {filterStatus === opt && <CheckIcon size={13} />}
+                                </button>
+                              ))}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        className="th-sq-btn"
+                        onClick={toggleSort}
+                        title={t(sortDesc ? 'action.sortNewestFirst' : 'action.sortOldestFirst')}
+                      >
+                        <SortIcon size={16} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div
+                ref={listAnimRef}
+                className={`th-table-wrap ${filteredTasks.length === 0 ? 'is-empty' : ''}`}
+                onContextMenu={(e) => e.preventDefault()}
+                onScroll={() => { if (ctxMenu) setCtxMenu(null); }}
+                onClick={(e) => {
+                  if (!(e.target as HTMLElement).closest('.th-task-item')) setSelectedIds([]);
+                }}
+              >
+                {filteredTasks.length === 0 ? (
+                  <div className="th-empty th-empty-plain">
+                    <div className="th-empty-icon"><WhaleLogo size={44} /></div>
+                    <div className="th-empty-title">
+                      {category === 'trash' ? t('tab.trash') : nonTrashTasks.length === 0 ? t('empty.title') : t('empty.filteredTitle')}
+                    </div>
+                    {category !== 'trash' && <div className="th-empty-sub">{t('empty.sub')}</div>}
+                    {category !== 'trash' && (
+                      <button className="th-btn th-btn-primary th-empty-btn" onClick={() => setShowNewTask(true)}>
+                        ＋ {t('empty.createBtn')}
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  filteredTasks.map((x) => {
+                    const running = isActiveStatus(x.status);
+                    const canResume = canResumeStatus(x.status);
+                    const trashed = x.trashedAt > 0;
+                    const plats = x.platforms ?? [];
+                    const barClass = x.status === 'completed'
+                      ? 'done'
+                      : x.status === 'paused'
+                        ? 'paused'
+                        : x.status === 'error'
+                          ? 'error'
+                          : '';
+                    const fileName = baseName(x.filePath) || x.displayName;
+                    const refSummary = (x.refInput || x.repo || '').split('\n').map((s) => s.trim()).filter(Boolean).join(', ');
+                    const showSpeed = !trashed && x.status === 'downloading' && x.speedBps > 0;
+                    const etaSec = showSpeed && x.totalBytes > 0
+                      ? Math.max(0, (x.totalBytes - x.downloadedBytes) / x.speedBps)
+                      : null;
+                    const layersTotal = x.totalLayers > 0 ? x.totalLayers : '-';
+                    return (
+                      <div
+                        className={`th-task-item ${selectedSet.has(x.id) ? 'selected' : ''}`}
+                        key={x.id}
+                        onClick={(e) => handleRowClick(e, x.id)}
+                        onContextMenu={(e) => handleRowContextMenu(e, x)}
+                      >
+                        <div className="th-task-row">
+                          <div
+                            className="th-name-cell"
+                            onDoubleClick={() => { if (x.status === 'completed') void handleAction(() => api.openFile(x.filePath)); }}
+                          >
+                            <div className="th-task-icon"><TarFileIcon size={44} /></div>
+                          </div>
+
+                          <div className="th-task-body">
+                            {renamingId === x.id ? (
+                              <input
+                                className="th-rename-input"
+                                value={renameValue}
+                                autoFocus
+                                onFocus={(e) => e.currentTarget.select()}
+                                onClick={(e) => e.stopPropagation()}
+                                onMouseDown={(e) => e.stopPropagation()}
+                                onChange={(e) => setRenameValue(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    commitRename(x);
+                                  } else if (e.key === 'Escape') {
+                                    e.preventDefault();
+                                    cancelRename(x.id);
+                                  }
+                                }}
+                                onBlur={() => commitRename(x)}
+                              />
+                            ) : (
+                              <div
+                                className="th-task-title"
+                                title={`${x.displayName}\n${x.refInput}`}
+                                onDoubleClick={() => { if (x.status === 'completed') void handleAction(() => api.openFile(x.filePath)); }}
+                              >
+                                {fileName}
+                              </div>
+                            )}
+
+                            <div className="th-progress-line th-card-progress" title={`${x.progress.toFixed(2)}%`}>
+                              <div
+                                className={`th-progress-fill th-card-progress-fill ${barClass}${running ? ' th-progress-active' : ''}`}
+                                style={{ width: `${Math.min(100, Math.max(0, x.progress))}%` }}
+                              />
+                            </div>
+
+                            <div className="th-card-meta">
+                              <div className="th-card-meta-left">
+                                {x.status === 'completed' ? (
+                                  <>
+                                    <span>{formatBytesCompact(x.totalBytes || x.downloadedBytes)}</span>
+                                    <span className="th-meta-dot">·</span>
+                                    <span>{formatDateTime(x.finishedAt || x.createdAt)}</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <span>{t('task.downloadedLayers', { done: x.completedLayers, total: layersTotal })}</span>
+                                    <span className="th-meta-arrow">›</span>
+                                    <span>
+                                      {x.totalBytes > 0
+                                        ? `${formatBytesCompact(x.downloadedBytes)}/${formatBytesCompact(x.totalBytes)}`
+                                        : `${formatBytesCompact(x.downloadedBytes)} · ${t('task.calculating')}`}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                              <div className="th-card-meta-right">
+                                {showSpeed ? (
+                                  <>
+                                    {etaSec !== null && <span className="th-card-eta">{t('task.remaining', { time: formatDuration(etaSec) })}</span>}
+                                    <span className="th-card-speed">{formatBytesCompact(x.speedBps)}/s</span>
+                                  </>
+                                ) : (
+                                  <span className={`th-status-label st-${trashed ? 'paused' : x.status}`} title={x.statusText}>
+                                    {trashed ? t('tab.trash') : t(statusKey(x.status))}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            {x.error ? (
+                              <div className="th-card-sub th-card-error" title={x.error}>
+                                {t('task.failReason')}{x.error}
+                              </div>
+                            ) : (
+                              <div className="th-card-sub" title={`${refSummary}${x.mirror ? `\n${x.mirror}` : ''}\n${x.filePath}`}>
+                                {plats.length > 0 && (
+                                  <span className="th-card-plats">
+                                    {plats.slice(0, 4).map((pl) => (
+                                      <span className="th-card-plat" key={pl}>{pl}</span>
+                                    ))}
+                                    {plats.length > 4 && <span className="th-card-plat">+{plats.length - 4}</span>}
+                                  </span>
+                                )}
+                                <span className="th-card-ref">{refSummary || x.filePath}</span>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="th-task-side" onClick={(e) => e.stopPropagation()}>
+                            <div className="th-row-actions">
+                              {trashed ? (
+                                <button
+                                  type="button"
+                                  className="th-icon-btn th-icon-danger"
+                                  title={t('ctx.deleteForever')}
+                                  onClick={() => { setDeleteFiles(false); setConfirmState({ ids: [x.id], action: 'delete' }); }}
+                                >
+                                  <TrashIcon size={15} />
+                                </button>
+                              ) : (
+                                <>
+                                  {x.status === 'completed' && (
+                                    <button
+                                      type="button"
+                                      className="th-icon-btn"
+                                      title={t('ctx.openFile')}
+                                      onClick={() => void handleAction(() => api.openFile(x.filePath))}
+                                    >
+                                      <FileIcon size={15} />
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="th-icon-btn"
+                                    title={revealLabel}
+                                    onClick={() => void handleAction(() => api.openFileLocation(x.filePath))}
+                                  >
+                                    <FolderIcon size={16} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="th-icon-btn"
+                                    title={t('ctx.detail')}
+                                    onClick={() => setDetailTaskId(x.id)}
+                                  >
+                                    <InfoIcon size={16} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="th-icon-btn th-icon-danger"
+                                    title={t('ctx.moveToTrash')}
+                                    onClick={() => void handleMoveToTrash([x.id])}
+                                  >
+                                    <TrashIcon size={15} />
+                                  </button>
+                                </>
+                              )}
+                            </div>
+
+                            <div className="th-card-primary">
+                              {trashed ? (
+                                <button
+                                  type="button"
+                                  className="th-card-primary-btn"
+                                  title={t('ctx.restore')}
+                                  onClick={() => void handleRestore([x.id])}
+                                >
+                                  <UndoIcon size={19} />
+                                </button>
+                              ) : running ? (
+                                <button
+                                  type="button"
+                                  className="th-card-primary-btn"
+                                  title={t('tip.pause')}
+                                  onClick={() => void handleAction(() => api.pauseTask(x.id))}
+                                >
+                                  <PauseLinesIcon size={20} />
+                                </button>
+                              ) : canResume ? (
+                                <button
+                                  type="button"
+                                  className="th-card-primary-btn"
+                                  title={x.status === 'error' ? t('tip.retry') : t('tip.resume')}
+                                  onClick={() => void handleAction(() =>
+                                    x.status === 'paused' ? api.resumeTask(x.id) : api.retryTask(x.id),
+                                  )}
+                                >
+                                  <ArrowDownIcon size={21} />
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="th-card-primary-btn"
+                                  title={revealLabel}
+                                  onClick={() => void handleAction(() => api.openFileLocation(x.filePath))}
+                                >
+                                  <FolderIcon size={20} />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </>
+          ) : (
+            <ProjectsView
+              initialOutputDir={(settings?.rememberLastDir !== false ? outputDir : settings?.defaultOutputDir) || ''}
+              onToast={pushToast}
+              onCreatedTasks={(count, dir) => {
+                if (dir && settings && settings.rememberLastDir !== false) setOutputDir(dir);
+                pushToast(t('proj.dl.createdToast', { count }));
+                if (getCreateSwitchPref()) switchCategory('downloading');
+              }}
+            />
+          )}
           </div>
-          <div className="th-status-pills">
-            <div className="th-status-pill">{t('statusbar.pool')} {activeWorkers}/{maxWorkers}</div>
-            <div className="th-status-pill" title={outputDir}>{t('statusbar.dir')}：{outputDir || '-'}</div>
-          </div>
-        </footer>
+
+          <footer className="th-statusbar">
+            <div className="th-status-left">
+              <span>{t('statusbar.pool')} {activeWorkers}/{maxWorkers}</span>
+            </div>
+            <button
+              type="button"
+              className="th-status-dir-btn"
+              title={outputDir ? `${t('action.openOutputDir')}：${outputDir}` : undefined}
+              disabled={!outputDir}
+              onClick={() => void handleAction(() => api.openFileLocation(outputDir))}
+            >
+              {t('statusbar.dir')}：{outputDir || '-'}
+            </button>
+          </footer>
+        </div>
       </div>
 
       {ctxMenu && (
@@ -755,33 +1195,29 @@ export default function App() {
       )}
 
       {confirmState && (
-        <div className="th-modal-mask" onClick={() => setConfirmState(null)}>
-          <div className="th-modal th-confirm-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="th-modal-header">
-              <div className="th-modal-title">
-                {confirmState.action === 'clearTrash'
-                  ? t('confirm.clearTrashTitle')
-                  : t('confirm.deleteForeverTitle', { count: confirmState.ids.length })}
-              </div>
-              <button type="button" className="th-modal-close" onClick={() => setConfirmState(null)} title={t('btn.cancel')}>
-                <CloseIcon size={16} />
-              </button>
-            </div>
-            <div className="th-modal-body">
-              <p className="th-confirm-desc">{t('confirm.deleteForeverTip')}</p>
-              {confirmState.action === 'delete' && (
-                <label className="th-check th-confirm-check">
-                  <input type="checkbox" checked={deleteFiles} onChange={(e) => setDeleteFiles(e.target.checked)} />
-                  {t('confirm.deleteFile')}
-                </label>
-              )}
-            </div>
-            <div className="th-modal-footer">
-              <button type="button" className="th-btn th-btn-ghost" onClick={() => setConfirmState(null)}>{t('btn.cancel')}</button>
-              <button type="button" className="th-btn th-btn-primary" onClick={() => void handleConfirmAction()}>{t('btn.confirm')}</button>
-            </div>
-          </div>
-        </div>
+        <ModalShell
+          size="sm"
+          title={
+            confirmState.action === 'clearTrash'
+              ? t('confirm.clearTrashTitle')
+              : t('confirm.deleteForeverTitle', { count: confirmState.ids.length })
+          }
+          onClose={() => setConfirmState(null)}
+          footer={(close) => (
+            <>
+              <button type="button" className="th-btn th-btn-ghost" onClick={close}>{t('btn.cancel')}</button>
+              <button type="button" className="th-btn th-btn-danger" onClick={() => void handleConfirmAction()}>{t('btn.confirm')}</button>
+            </>
+          )}
+        >
+          <p className="th-confirm-desc">{t('confirm.deleteForeverTip')}</p>
+          {confirmState.action === 'delete' && (
+            <label className="th-check th-confirm-check">
+              <input type="checkbox" checked={deleteFiles} onChange={(e) => setDeleteFiles(e.target.checked)} />
+              {t('confirm.deleteFile')}
+            </label>
+          )}
+        </ModalShell>
       )}
 
       {showNewTask && (

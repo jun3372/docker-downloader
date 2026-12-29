@@ -131,6 +131,14 @@ export function PauseIcon({ size = 14, className }: IconProps) {
   );
 }
 
+export function PauseLinesIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg {...strokeProps(size)} strokeWidth={2} strokeLinecap="round" className={className}>
+      <path d="M9 5.5v13M15 5.5v13" />
+    </svg>
+  );
+}
+
 export function SortIcon({ size = 14, className }: IconProps) {
   return (
     <svg {...strokeProps(size)} strokeWidth={2} className={className}>
@@ -227,9 +235,12 @@ export function FilterIcon({ size = 15, className }: IconProps) {
 
 export function BroomIcon({ size = 15, className }: IconProps) {
   return (
-    <svg {...strokeProps(size)} strokeWidth={1.8} className={className}>
-      <path d="M14.5 3.5l-4 6M19.5 9.5l-5.5-2.2M5.5 20.5l2.2-6.6 5.6 2.3-2.1 3.8c-.4.8-1.5.8-2.1.2l-3.6-2.7z" />
-      <path d="M4.5 17l4.4 1.8M8 13.5l5 2" />
+    <svg {...strokeProps(size)} strokeWidth={1.7} className={className}>
+      <path d="M5.93 3.43L10.88 8.38" />
+      <path d="M9.61 10.78L13.28 7.11L22.33 11.91L14.41 19.83Z" />
+      <path d="M9.04 10.22L12.72 6.54" />
+      <path d="M11.16 12.9L15.4 8.66" />
+      <path d="M13.85 14.74L16.46 17.36M15.55 13.05L18.16 15.66M17.24 11.35L19.86 13.96" />
     </svg>
   );
 }
@@ -319,6 +330,63 @@ export function BackIcon({ size = 14, className }: IconProps) {
     <svg {...strokeProps(size)} className={className}>
       <path d="M19 12H5" />
       <path d="M11 18l-6-6 6-6" />
+    </svg>
+  );
+}
+
+export function MoreIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+      <circle cx="5.5" cy="12" r="1.7" />
+      <circle cx="12" cy="12" r="1.7" />
+      <circle cx="18.5" cy="12" r="1.7" />
+    </svg>
+  );
+}
+
+export function ArrowDownIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg {...strokeProps(size)} strokeWidth={2} className={className}>
+      <path d="M12 4v15m0 0l-6-6m6 6l6-6" />
+    </svg>
+  );
+}
+
+export function InfoIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg {...strokeProps(size)} strokeWidth={1.8} className={className}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 11v5M12 7.8h.01" />
+    </svg>
+  );
+}
+
+/** 仿桌面下载器的扩展名徽标：白色圆角文件块 + 顶部蓝色弧条 + TAR 字样 */
+export function TarFileIcon({ size = 48, className }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size * (52 / 48)}
+      viewBox="0 0 48 52"
+      className={className}
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect x="2" y="4.5" width="44" height="46" rx="10" fill="rgba(22, 119, 255, 0.08)" />
+      <rect x="2" y="2.5" width="44" height="46" rx="10" fill="#ffffff" stroke="rgba(27, 139, 255, 0.14)" strokeWidth="1" />
+      <path d="M6 16.5c5.5-5.6 30.5-5.6 36 0l-1.2 3.2c-5.2-4.6-27.4-4.6-32.6 0z" fill="#1fa2ff" />
+      <text
+        x="24"
+        y="38.5"
+        textAnchor="middle"
+        fill="#1b8bff"
+        fontSize="13.5"
+        fontWeight="700"
+        fontFamily="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+        letterSpacing="0.6"
+      >
+        TAR
+      </text>
     </svg>
   );
 }

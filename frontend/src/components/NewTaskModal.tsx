@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { api } from '../api';
 import { fetchInspectItem, type ImageItem } from '../imageInspect';
 import { usePrefs } from '../i18n';
 import { defaultBundleTarFileName } from '../utils';
-import { CheckIcon, CloseIcon, FolderIcon } from './Icons';
+import { CheckIcon, FolderIcon } from './Icons';
+import ModalShell from './ModalShell';
 
 interface Props {
   initialOutputDir: string;
@@ -45,14 +46,6 @@ export default function NewTaskModal({ initialOutputDir, onClose, onCreated }: P
   const [error, setError] = useState('');
 
   const stepTitles = [t('newtask.step1'), t('newtask.step2'), t('newtask.step3')];
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !loading && !submitting) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, loading, submitting]);
 
   const specsPayload = () => items.map((it) => ({ ref: it.ref, platforms: it.selected }));
 
@@ -200,16 +193,55 @@ export default function NewTaskModal({ initialOutputDir, onClose, onCreated }: P
   const totalSelected = items.reduce((acc, it) => acc + it.selected.length, 0);
 
   return (
-    <div className="th-modal-mask" onClick={() => !loading && !submitting && onClose()}>
-      <div className="th-modal th-newtask-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="th-modal-header">
-          <div className="th-modal-title">{t('newtask.title')}</div>
-          <button type="button" className="th-modal-close" onClick={onClose} disabled={loading || submitting} title={t('btn.cancel')}>
-            <CloseIcon size={16} />
-          </button>
-        </div>
-
-        {/* 步骤指示条：只能点击回退已到达的步骤 */}
+    <ModalShell
+      size="xl"
+      title={t('newtask.title')}
+      onClose={onClose}
+      closeDisabled={loading || submitting}
+      bodyClassName="th-step-body"
+      footerClassName="th-modal-footer-between"
+      footer={(close) => (
+        <>
+          <div className="th-newtask-actions">
+            <button type="button" className="th-btn th-btn-ghost" onClick={close} disabled={loading || submitting}>
+              {t('btn.cancel')}
+            </button>
+            {step > 1 && (
+              <button
+                type="button"
+                className="th-btn th-btn-ghost"
+                onClick={() => { setError(''); setStep((step - 1) as Step); }}
+                disabled={loading || submitting}
+              >
+                {t('newtask.back')}
+              </button>
+            )}
+          </div>
+          <div className="th-newtask-actions">
+            {step === 1 && (
+              <button
+                type="button"
+                className="th-btn th-btn-primary"
+                onClick={() => void queryAndNext()}
+                disabled={loading || submitting}
+              >
+                {loading ? t('newtask.querying') : t('newtask.next')}
+              </button>
+            )}
+            {step === 2 && (
+              <button type="button" className="th-btn th-btn-primary" onClick={goStep3} disabled={loading}>
+                {t('newtask.next')}
+              </button>
+            )}
+            {step === 3 && (
+              <button type="button" className="th-btn th-btn-primary" onClick={() => void submit()} disabled={submitting}>
+                {submitting ? t('newtask.submitting') : t('newtask.submit')}
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      headerBottom={
         <div className="th-steps">
           {stepTitles.map((title, idx) => {
             const s = (idx + 1) as Step;
@@ -232,8 +264,8 @@ export default function NewTaskModal({ initialOutputDir, onClose, onCreated }: P
             );
           })}
         </div>
-
-        <div className="th-modal-body th-step-body">
+      }
+    >
           {step === 1 && (
             <div className="th-step-panel">
               <textarea
@@ -345,7 +377,7 @@ export default function NewTaskModal({ initialOutputDir, onClose, onCreated }: P
                     <span className="th-dir-folder"><FolderIcon size={17} /></span>
                     <span>{outputDir}</span>
                   </div>
-                  <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+                  <div className="th-inline-actions">
                     <button type="button" className="th-btn th-btn-ghost" onClick={chooseFile}>
                       {t('newtask.chooseLocalFile')}
                     </button>
@@ -383,48 +415,7 @@ export default function NewTaskModal({ initialOutputDir, onClose, onCreated }: P
               <div className="th-alert-error-tip">{t('newtask.errTip')}</div>
             </div>
           )}
-        </div>
-
-        <div className="th-modal-footer th-modal-footer-between">
-          <div className="th-newtask-actions">
-            <button type="button" className="th-btn th-btn-ghost" onClick={onClose} disabled={loading || submitting}>
-              {t('btn.cancel')}
-            </button>
-            {step > 1 && (
-              <button
-                type="button"
-                className="th-btn th-btn-ghost"
-                onClick={() => { setError(''); setStep((step - 1) as Step); }}
-                disabled={loading || submitting}
-              >
-                {t('newtask.back')}
-              </button>
-            )}
-          </div>
-          <div className="th-newtask-actions">
-            {step === 1 && (
-              <button
-                type="button"
-                className="th-btn th-btn-primary th-btn-lg"
-                onClick={() => void queryAndNext()}
-                disabled={loading || submitting}
-              >
-                {loading ? t('newtask.querying') : t('newtask.next')}
-              </button>
-            )}
-            {step === 2 && (
-              <button type="button" className="th-btn th-btn-primary th-btn-lg" onClick={goStep3} disabled={loading}>
-                {t('newtask.next')}
-              </button>
-            )}
-            {step === 3 && (
-              <button type="button" className="th-btn th-btn-primary th-btn-lg" onClick={() => void submit()} disabled={submitting}>
-                {submitting ? t('newtask.submitting') : t('newtask.submit')}
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 }
+
